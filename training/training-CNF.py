@@ -23,7 +23,7 @@ def training(model, config, dataloader):
         x0 = gaussian.random_sample(mini_batch_size)
         x1 = dataloader.random_sample(mini_batch_size)
         t = torch.rand(mini_batch_size, 1)
-        x_t = (1-t) * x0 + t * x1 # add coupling
+        x_t = (1-t) * x0 + t * x1 # Add coupling
         target_v = x1 - x0
 
         optimzer.zero_grad()
