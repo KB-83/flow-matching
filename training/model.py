@@ -4,7 +4,7 @@ import torch
 import torch.nn as nn
 
 class MLP(nn.Module):
-    def __init__(self,dim = 2):
+    def __init__(self, dim):
         super().__init__()
         self.net = nn.Sequential(
             nn.Linear(dim + 1, 64),
