@@ -19,6 +19,10 @@ from dataclasses import dataclass
 @dataclass 
 class Configuration:
     mini_batch_size: int = 1
+    number_steps:  int = 100
+    lr : float = 0.001
+    CNF_wight_decay : float = 0.00001
+
 
 class Dataloader(ABC):
     @abstractmethod
