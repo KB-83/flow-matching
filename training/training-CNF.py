@@ -8,11 +8,11 @@ import torch
 def training(model, config, dataloader):
     model.train()
     optimzer = torch.optim.AdamW(
-        model.parameters,
+        model.parameters(),
         lr =  config.lr,
         weight_decay = config.weight_decay
     )
-    parameters = model.parametrs()
+    parameters = model.parameters()
     mini_batch_size = config.mini_batch_size
 
     for _ in range(config.number_steps):
