@@ -5,6 +5,8 @@ and trains the model according to Independent CNF / OT-CNF.
 """
 import torch
 
+from training.dataloader import Gaussian
+
 def training(model, config, dataloader):
     model.train()
     optimzer = torch.optim.AdamW(
@@ -16,7 +18,10 @@ def training(model, config, dataloader):
     mini_batch_size = config.mini_batch_size
 
     for _ in range(config.number_steps):
-        x0,x1 = dataloader.sample(config.training_batch_size)
+        x0 = Gaussian.random_sample()
+        x1 = dataloader.sample(config.mini_batch_size)
+        # t = 
+        x_t = (1-t) * x0 + t * x1
 
 
     return model
