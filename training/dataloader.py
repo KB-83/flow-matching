@@ -47,6 +47,6 @@ class Gaussian(Dataloader):
         self.mu = mu 
         self.var = var
 
-    def random_sample(self, n_sample, distinct):
+    def random_sample(self, n_sample, distinct = False):
         # since the gaussian has no atoms, the parameter distinct can be ignored with probability 1
         return self.mu[None, :] + torch.randn((n_sample, self.dim))

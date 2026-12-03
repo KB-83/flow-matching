@@ -17,8 +17,9 @@ def training(model, config, dataloader):
     parameters = model.parameters()
     mini_batch_size = config.mini_batch_size
 
+    gaussian = Gaussian(config.dim, 0, 1)
     for _ in range(config.number_steps):
-        x0 = Gaussian.random_sample()
+        x0 = gaussian.random_sample(mini_batch_size)
         x1 = dataloader.sample(config.mini_batch_size)
         # t = 
         x_t = (1-t) * x0 + t * x1
