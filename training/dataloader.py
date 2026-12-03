@@ -20,8 +20,8 @@ from dataclasses import dataclass
 class Configuration:
     mini_batch_size: int = 1
     number_steps:  int = 100
-    lr : float = 0.001
-    CNF_wight_decay : float = 0.00001
+    lr : float = 1e-3
+    CNF_wight_decay : float = 1e-5
 
 
 class Dataloader(ABC):
