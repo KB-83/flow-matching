@@ -17,12 +17,23 @@ def training(model, config, dataloader):
     parameters = model.parameters()
     mini_batch_size = config.mini_batch_size
 
-    gaussian = Gaussian(config.dim, 0, 1)
+    gaussian = Gaussian(config.dim, torch.zeros(config.dim), 1)
+
     for _ in range(config.number_steps):
         x0 = gaussian.random_sample(mini_batch_size)
-        x1 = dataloader.sample(config.mini_batch_size)
-        # t = 
-        x_t = (1-t) * x0 + t * x1
+        x1 = dataloader.random_sample(mini_batch_size)
+        t = torch.rand(mini_batch_size, 1)
+        x_t = (1-t) * x0 + t * x1 # add coupling
+        target_v = x1 - x0
 
+        optimzer.zero_grad()
+        predicted_v = model(x_t,t)
+        loss =  loss_function(predicted_v, target_v)
+        loss.backward()
+        optimzer.step()
 
     return model
+
+def loss_function(predicted_v, target_v):
+    #  Look at the paper and finish this function
+    return torch.mean((predicted_v - target_v)**2)

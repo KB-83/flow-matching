@@ -22,6 +22,7 @@ class Configuration:
     number_steps:  int = 100
     lr : float = 2e-4
     weight_decay : float = 1e-5
+    dim: int = 2
 
 
 class Dataloader(ABC):
