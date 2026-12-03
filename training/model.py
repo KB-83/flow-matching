@@ -1,0 +1,1 @@
+"""Model to learn the CNF"""
