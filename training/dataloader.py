@@ -13,6 +13,7 @@ in the classes, we need functions :
 """
 
 import torch
+import math
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
@@ -22,7 +23,12 @@ class Configuration:
     number_steps:  int = 100
     lr : float = 2e-4
     weight_decay : float = 1e-5
-    dim: int = 2
+    input_dim: list[int] | tuple[int, ...] = (1, 28, 28)
+    VAE_latent_dim: int = 50
+
+    @property
+    def flat_input_dim(self) -> int:
+        return math.prod(self.input_dim)
 
 
 class Dataloader(ABC):
@@ -42,12 +48,12 @@ class Dataloader(ABC):
         ...
 
 class Gaussian(Dataloader):
-    def __init__(self, dim, mu, var):
+    def __init__(self, config, mu = None, std = 1):
         super().__init__()
-        self.dim = dim
-        self.mu = mu 
-        self.var = var
+        self.dim = config.flat_input_dim
+        self.mu = mu if mu != None else torch.zeros(self.dim)
+        self.std = std
 
     def random_sample(self, n_sample, distinct = False):
         # since the gaussian has no atoms, the parameter distinct can be ignored with probability 1
-        return self.mu[None, :] + torch.randn((n_sample, self.dim))
+        return self.mu[None, :] + self.std * torch.randn((n_sample, self.dim))

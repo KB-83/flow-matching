@@ -6,7 +6,7 @@ and trains the model according to Independent CNF / OT-CNF.
 import torch
 from torch import nn
 from model import MLP
-from dataloader import Gaussian, Configuration
+from dataloader import *
 
 def loss_function(predicted_v, target_v):
     #  Look at the paper and finish this function
@@ -14,15 +14,14 @@ def loss_function(predicted_v, target_v):
 
 def training(model, config, dataloader):
     model.train()
-    optimzer = torch.optim.AdamW(
+    optimizer = torch.optim.AdamW(
         model.parameters(),
         lr =  config.lr,
         weight_decay = config.weight_decay
     )
-    parameters = model.parameters()
     mini_batch_size = config.mini_batch_size
 
-    gaussian = Gaussian(config.dim, torch.zeros(config.dim), 1)
+    gaussian = Gaussian(config)
 
     for _ in range(config.number_steps):
         x0 = gaussian.random_sample(mini_batch_size)
@@ -31,13 +30,13 @@ def training(model, config, dataloader):
         x_t = (1-t) * x0 + t * x1 # add coupling
         target_v = x1 - x0
 
-        optimzer.zero_grad()
+        optimizer.zero_grad()
         predicted_v = model(x_t, t)
-        loss =  loss_function(predicted_v, target_v)
+        loss = loss_function(predicted_v, target_v)
         loss.backward()
-        optimzer.step()
+        optimizer.step()
 
     return model
 
 config = Configuration()
-training(MLP(config.dim), config, Gaussian(config.dim, torch.zeros(config.dim), 2))
+training(MLP(config), config, Gaussian(config, std=2))
