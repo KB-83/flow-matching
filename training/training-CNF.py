@@ -9,7 +9,6 @@ from model import MLP
 from dataloader import *
 
 def loss_function(predicted_v, target_v):
-    #  Look at the paper and finish this function
     return torch.mean((predicted_v - target_v)**2)
 
 def training(model, config, dataloader):
