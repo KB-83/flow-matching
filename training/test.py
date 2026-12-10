@@ -17,10 +17,9 @@ if __name__ == "__main__":
 
     print(f"Training the VAE for {config.number_steps} steps...", flush=True)
     model = vae.training(
-        VAE(config).to(device), config, train_loader, nn.functional.binary_cross_entropy,
-        show_progress=True,
+        VAE(config).to(device), config, train_loader, nn.functional.binary_cross_entropy
     )
-    
+
     samples = model.eval().sample(8).reshape(8, *config.input_dim)
     print("Training complete. Close the sample plot to exit.", flush=True)
     show_images(samples)
