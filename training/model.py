@@ -40,6 +40,7 @@ class MLP(nn.Module):
 class VAE(nn.Module):
     def __init__(self, config):
         super(VAE, self).__init__()
+        self.latent_dim = config.VAE_latent_dim
         self.encoder = nn.Sequential(
             nn.Flatten(),
             nn.Linear(config.flat_input_dim, 512),
@@ -47,10 +48,10 @@ class VAE(nn.Module):
             nn.Linear(512, 256),
             nn.ReLU(),
         )
-        self.fc_mu = nn.Linear(256, config.latent_dim)
-        self.fc_logvar2 = nn.Linear(256, config.latent_dim)
+        self.fc_mu = nn.Linear(256, self.latent_dim)
+        self.fc_logvar2 = nn.Linear(256, self.latent_dim)
         self.decoder = nn.Sequential(
-            nn.Linear(config.latent_dim, 256),
+            nn.Linear(self.latent_dim, 256),
             nn.ReLU(),
             nn.Linear(256, 512),
             nn.ReLU(),
@@ -63,7 +64,7 @@ class VAE(nn.Module):
         return self.fc_mu(x), self.fc_logvar2(x)
 
     def decode(self, z):
-        return self.decode(z)
+        return self.decoder(z)
 
     def reparametrize(self, mu, logvar2):
         epsilon = torch.randn_like(mu)

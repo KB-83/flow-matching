@@ -16,6 +16,7 @@ import torch
 import math
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from torch.utils.data import IterableDataset, DataLoader
 
 @dataclass 
 class Configuration:
@@ -50,10 +51,25 @@ class Dataloader(ABC):
 class Gaussian(Dataloader):
     def __init__(self, config, mu = None, std = 1):
         super().__init__()
-        self.dim = config.flat_input_dim
+        self.dim = config.input_dim
         self.mu = mu if mu != None else torch.zeros(self.dim)
         self.std = std
 
     def random_sample(self, n_sample, distinct = False):
         # since the gaussian has no atoms, the parameter distinct can be ignored with probability 1
-        return self.mu[None, :] + self.std * torch.randn((n_sample, self.dim))
+        sz = (1,) + (self.dim if isinstance(self.dim, tuple) else (self.dim,))
+        return self.mu[None, :] + self.std * torch.randn(sz)
+
+class GaussianDataset(IterableDataset):
+    def __init__(self, config, mu=None, std=1.):
+        super().__init__()
+        self.dim = config.input_dim
+        self.mu = mu if mu != None else torch.zeros(self.dim)
+        self.std = std
+
+    def __iter__(self):
+        while True:
+            yield self.mu + self.std * torch.randn(self.dim)
+
+dataset = GaussianDataset(Configuration(), std=1.)
+loader = DataLoader(dataset, batch_size=128)
