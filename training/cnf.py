@@ -12,7 +12,7 @@ from model import MLP
 def loss_function(predicted_v, target_v):
     return torch.mean((predicted_v - target_v)**2)
 
-def training_cnf(model, config, dataloader, *, return_pairs=False):
+def training(model, config, dataloader, *, return_pairs=False):
     model.train()
     optimizer = torch.optim.AdamW(
         model.parameters(),

@@ -21,6 +21,7 @@ from torch.utils.data import IterableDataset, DataLoader
 @dataclass 
 class Configuration:
     mini_batch_size: int = 1
+    batch_size: int = 100
     number_steps:  int = 100
     lr : float = 2e-4
     weight_decay : float = 1e-5
@@ -57,15 +58,15 @@ class Gaussian(Dataloader):
 
     def random_sample(self, n_sample, distinct = False):
         # since the gaussian has no atoms, the parameter distinct can be ignored with probability 1
-        sz = (1,) + (self.dim if isinstance(self.dim, tuple) else (self.dim,))
+        sz = (n_sample,) + (self.dim if isinstance(self.dim, tuple) else (self.dim,))
         return self.mu[None, :] + self.std * torch.randn(sz)
 
 class GaussianDataset(IterableDataset):
-    def __init__(self, config, mu=None, std=1.):
+    def __init__(self, config, mu=None, std=None):
         super().__init__()
         self.dim = config.input_dim
         self.mu = mu if mu != None else torch.zeros(self.dim)
-        self.std = std
+        self.std = std if std != None else 1.
 
     def __iter__(self):
         while True:

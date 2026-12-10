@@ -5,7 +5,8 @@ from torch.utils.data import DataLoader
 from torchvision.datasets import MNIST
 from torchvision.transforms import ToTensor
 from dataloader import Configuration, Gaussian
-from TrainingVAE import training_vae, VAE
+import vae
+from model import VAE
 
 import numpy as np
 import matplotlib.pyplot as plt
@@ -15,20 +16,16 @@ transform = ToTensor()
 train_dataset = MNIST(root = './data/MNIST/', train = True, transform=transform, download=True)
 val_dataset = MNIST(root = './data/MNIST/', train = False, transform=transform, download=True)
 
-batch_size = 128
-
-train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True)
-val_loader = DataLoader(val_dataset, batch_size=batch_size, shuffle=True)
-
-config = Configuration()
-
 def nll(x, x_hat):
     return ((x - x_hat)**2).sum()
-vae = training_vae(model=VAE(config), config=config, dataloader=Gaussian(config), nll=nll)
+# vae = training_vae(model=VAE(config), config=Configuration(), dataloader=train_loader, nll=nll)
+config = Configuration(mini_batch_size=100, number_steps=500)
+model = vae.training(model=VAE(config),
+                   config=config,
+                   dataloader=DataLoader(train_dataset, batch_size=config.mini_batch_size, shuffle=True),
+                   nll=nn.functional.binary_cross_entropy)
 
-x = vae.sample()
-print(x.shape)
-x.reshape(1, 28, 28)
+samples = torch.stack([model.sample().reshape(1, 1, 28, 28) for i in range(8)])
 
 def print_image_tensor(image : torch.Tensor):
     plt.imshow(image.detach().cpu().numpy()[0,0,:,:], cmap = 'gray', vmin = 0, vmax = 1)
@@ -49,4 +46,4 @@ def show_images(images : torch.Tensor, nrow : int = 8):
     plt.axis('off')
     plt.show()
 
-show_images(x.reshape(1, 1, 28, 28))
+show_images(samples)
