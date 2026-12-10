@@ -6,6 +6,7 @@ import torch
 from torch import nn
 from model import VAE
 from dataloader import *
+from plot import show_images
 
 def training(model, config, dataloader, nll):
     model.train()
@@ -23,6 +24,8 @@ def training(model, config, dataloader, nll):
         except StopIteration:
             iterator = iter(dataloader)
             x, _ = next(iterator)
+
+        show_images(x)
         
         optimizer.zero_grad()
         x_hat, mu, logvar2 = model(x)
