@@ -79,6 +79,4 @@ class VAE(nn.Module):
     @torch.no_grad()
     def sample(self, n : int = 1):
         z = torch.randn((n, self.latent_dim))
-        print(z)
-        print(self.decode(z))
         return self.decode(z)

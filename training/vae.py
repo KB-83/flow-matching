@@ -8,7 +8,7 @@ from model import VAE
 from dataloader import *
 from plot import show_images
 
-def training(model, config, dataloader, nll):
+def training(model, config, dataloader, nll, show_samples=False):
     model.train()
     optimizer = torch.optim.AdamW(
         model.parameters(),
@@ -17,15 +17,13 @@ def training(model, config, dataloader, nll):
     batch_size = config.mini_batch_size
     iterator = iter(dataloader)
 
-    for _ in range(config.number_steps):
+    for i in range(config.number_steps):
         try:
             x, _ = next(iterator)
 
         except StopIteration:
             iterator = iter(dataloader)
             x, _ = next(iterator)
-
-        show_images(x)
         
         optimizer.zero_grad()
         x_hat, mu, logvar2 = model(x)
@@ -35,5 +33,10 @@ def training(model, config, dataloader, nll):
         elbo = reconstruction_loss + KL_divergence
         elbo.backward()
         optimizer.step()
+
+        if show_samples and (i+1) % 500 == 0:
+            samples = model.eval().sample(8).reshape(8, *config.input_dim)
+            # show_images(torch.cat(x, samples, dim=0))
+            show_images(samples)
 
     return model
