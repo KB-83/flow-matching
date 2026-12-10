@@ -12,7 +12,10 @@ from model import MLP
 def loss_function(predicted_v, target_v):
     return torch.mean((predicted_v - target_v)**2)
 
-def training(model, config, dataloader, *, return_pairs=False):
+def training(model, config, dataloader, *, return_pairs=False, use_ot=False):
+    if use_ot:
+        from coupling import ot_plan
+
     model.train()
     optimizer = torch.optim.AdamW(
         model.parameters(),
@@ -27,8 +30,11 @@ def training(model, config, dataloader, *, return_pairs=False):
     for _ in range(config.number_steps):
         x0 = gaussian.random_sample(mini_batch_size)
         x1 = dataloader.random_sample(mini_batch_size)
+        if use_ot:
+            plan = ot_plan(x0, x1)
+            x1 = x1[plan.argmax(dim=1)]
         t = torch.rand(mini_batch_size, 1)
-        x_t = (1-t) * x0 + t * x1 # add coupling
+        x_t = (1-t) * x0 + t * x1
         target_v = x1 - x0
 
         optimizer.zero_grad()
@@ -42,7 +48,7 @@ def training(model, config, dataloader, *, return_pairs=False):
 
 
 @torch.no_grad()
-def sample(model, x0, steps=100):
+def sample(model, x0, steps=200):
     x_t = x0
     dt = 1 / steps
     for step in range(steps):
