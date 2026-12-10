@@ -1,4 +1,4 @@
-"""Model to learn the CNF"""
+"""Models for CNF and VAE"""
 
 import torch
 import math
@@ -40,6 +40,7 @@ class MLP(nn.Module):
 class VAE(nn.Module):
     def __init__(self, config):
         super(VAE, self).__init__()
+        self.device = config.device
         self.latent_dim = config.VAE_latent_dim
         self.encoder = nn.Sequential(
             nn.Flatten(),
@@ -67,7 +68,7 @@ class VAE(nn.Module):
         return self.decoder(z)
 
     def reparametrize(self, mu, logvar2):
-        epsilon = torch.randn_like(mu)
+        epsilon = torch.randn_like(mu, device=self.device)
         return mu + epsilon * torch.exp(0.5 * logvar2)
 
     def forward(self, x):
@@ -78,5 +79,5 @@ class VAE(nn.Module):
 
     @torch.no_grad()
     def sample(self, n : int = 1):
-        z = torch.randn((n, self.latent_dim))
+        z = torch.randn((n, self.latent_dim), device=self.device)
         return self.decode(z)

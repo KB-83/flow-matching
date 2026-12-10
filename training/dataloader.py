@@ -32,6 +32,7 @@ class Configuration:
     weight_decay : float = 1e-5
     input_dim: list[int] | tuple[int, ...] = (1, 28, 28)
     VAE_latent_dim: int = 50
+    device: str = "cpu"
 
     @property
     def flat_input_dim(self) -> int:
@@ -76,11 +77,6 @@ class GaussianDataset(IterableDataset):
     def __iter__(self):
         while True:
             yield self.mu + self.std * torch.randn(self.dim)
-
-
-dataset = GaussianDataset(Configuration(), std=1.)
-loader = DataLoader(dataset, batch_size=128)
-
 
 def load_mnist(train=True):
     from torchvision.datasets import MNIST

@@ -1,3 +1,5 @@
+"""functions to plot images (MNIST...)"""
+
 import numpy as np
 import matplotlib.pyplot as plt
 import torch
