@@ -7,11 +7,11 @@ from torch import nn
 from model import VAE
 from dataloader import *
 from plot import show_images
+from time import perf_counter
 
-device = ("cuda" if torch.cuda.is_available() else "cpu")
-print(device)
+def training(model, config, dataloader, nll, show_progress=True):
+    device = config.device
 
-def training(model, config, dataloader, nll, show_progress=False):
     model.train()
     optimizer = torch.optim.AdamW(
         model.parameters(),
@@ -20,13 +20,16 @@ def training(model, config, dataloader, nll, show_progress=False):
     batch_size = config.mini_batch_size
     iterator = iter(dataloader)
 
+    start = perf_counter()
     for i in range(config.number_steps):
         try:
-            x, _ = next(iterator).to(device)
+            x, _ = next(iterator)
+            x = x.to(device)
 
         except StopIteration:
             iterator = iter(dataloader)
-            x, _ = next(iterator).to(device)
+            x, _ = next(iterator)
+            x = x.to(device)
         
         optimizer.zero_grad()
         x_hat, mu, logvar2 = model(x)
@@ -38,7 +41,9 @@ def training(model, config, dataloader, nll, show_progress=False):
         optimizer.step()
 
         if show_progress and (i+1) % 100 == 0:
-            print(f"currently at {i+1}-th iteration")
+            end = perf_counter()
+            print(f"{i+1}-th iteration | loss {elbo} | time (s) {end - start}")
+            start = end
         if show_progress and (i+1) % 500 == 0:
             samples = model.eval().sample(8).reshape(8, *config.input_dim)
             # show_images(torch.cat(x, samples, dim=0))

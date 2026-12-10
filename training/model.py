@@ -81,3 +81,60 @@ class VAE(nn.Module):
     def sample(self, n : int = 1):
         z = torch.randn((n, self.latent_dim), device=self.device)
         return self.decode(z)
+
+class ResBlock(nn.Module):
+    def __init__(self, in_ch : int, out_ch : int, emb_dim : int):
+        super(ResBlock, self).__init__()
+        self.in_ch = in_ch
+        self.out_ch = out_ch
+        self.emb_dim = emb_dim
+
+        self.relu = nn.ReLU()
+        self.conv2d1 = nn.Conv2d(in_ch, out_ch, 3, padding=1)
+        self.conv2d2 = nn.Conv2d(out_ch, out_ch, 3, padding=1)
+        self.gn1 = nn.GroupNorm(8, in_ch)
+        self.gn2 = nn.GroupNorm(8, out_ch)
+        self.lin = nn.Linear(emb_dim, out_ch)
+        self.skip = nn.Conv2d(in_ch, out_ch, 1) if in_ch != out_ch else nn.Identity()
+
+    def forward(self, x : torch.Tensor, emb : torch.Tensor):
+        h = self.conv2d1(self.relu(self.gn1(x)))
+        h = h + self.lin(emb)[:,:, None, None]
+        h = self.conv2d2(self.relu(self.gn2(h)))
+        return h + self.skip(x)
+
+class UNet(nn.Module):
+    def __init__(self, ch : int = 32, emb_dim : int = 128):
+        super(UNet, self).__init__()
+        self.time_emb = TimeEmbedding(emb_dim)
+        self.conv_in = nn.Conv2d(1, ch, 3, padding = 1)
+
+        self.enc1 = ResBlock(ch, ch, emb_dim)                                     # 28 x 28
+        self.down1 = nn.Conv2d(ch, ch, 3, stride = 2, padding = 1)                # 28 -> 14
+        self.enc2 = ResBlock(ch, 2 * ch, emb_dim)                                 # 14 x 14
+        self.down2 = nn.Conv2d(2 * ch, 2 * ch, 3, stride = 2, padding = 1)        # 14 -> 7
+
+        self.mid = ResBlock(2 * ch, 2 * ch, emb_dim)                              # 7 x 7
+
+        self.up2 = nn.Sequential(nn.Upsample(scale_factor = 2), nn.Conv2d(2 * ch, 2 * ch, 3, padding = 1))   # 7 -> 14
+        self.dec2 = ResBlock(4 * ch, 2 * ch, emb_dim)                             # 14 x 14
+        self.up1 = nn.Sequential(nn.Upsample(scale_factor = 2), nn.Conv2d(2 * ch, ch, 3, padding = 1))       # 14 -> 28
+        self.dec1 = ResBlock(2 * ch, ch, emb_dim)                                 # 28 x 28
+
+        self.conv_out = nn.Sequential(nn.GroupNorm(8, ch), nn.ReLU(), nn.Conv2d(ch, 1, 3, padding = 1))
+
+    def forward(self, x : torch.Tensor, t : torch.Tensor):
+        emb = self.time_emb(t)
+        x = self.conv_in(x)
+
+        h1 = self.enc1(x, emb)
+        h2 = self.enc2(self.down1(h1), emb)
+        mid = self.mid(self.down2(h2), emb)
+
+        up2 = self.up2(mid)
+        dec2 = self.dec2(torch.cat([up2, h2], dim=1), emb)
+
+        up1 = self.up1(dec2)
+        dec1 = self.dec1(torch.cat([up1, h1], dim=1), emb)
+        output = self.conv_out(dec1)
+        return output

@@ -82,6 +82,7 @@ def load_mnist(train=True):
     from torchvision.datasets import MNIST
     from torchvision.transforms import ToTensor
 
+    # return MNIST(root = './data/MNIST/', train = True, transform=ToTensor(), download=True)
     mac_certificates = Path("/etc/ssl/cert.pem")
     if sys.platform == "darwin" and ssl.get_default_verify_paths().cafile is None:
         if mac_certificates.is_file():
