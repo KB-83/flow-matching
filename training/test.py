@@ -12,8 +12,7 @@ if __name__ == "__main__":
     train_loader = DataLoader(train_dataset, batch_size=config.mini_batch_size, shuffle=True)
     print(f"Training the VAE for {config.number_steps} steps...", flush=True)
     model = vae.training(
-        VAE(config), config, train_loader, nn.functional.binary_cross_entropy,
-        show_progress=True,
+        VAE(config), config, train_loader, nn.functional.binary_cross_entropy
     )
     samples = model.eval().sample(8).reshape(8, *config.input_dim)
     print("Training complete. Close the sample plot to exit.", flush=True)
