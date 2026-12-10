@@ -1,0 +1,1 @@
+"""in this class I am going to try to run ot-cnf on mnist"""

@@ -12,11 +12,16 @@ in the classes, we need functions :
 - getting next (to iterate over the dataset deterministically ?)
 """
 
-import torch
 import math
+import os
+import ssl
+import sys
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from torch.utils.data import IterableDataset, DataLoader
+from pathlib import Path
+
+import torch
+from torch.utils.data import DataLoader, IterableDataset
 
 @dataclass 
 class Configuration:
@@ -72,5 +77,19 @@ class GaussianDataset(IterableDataset):
         while True:
             yield self.mu + self.std * torch.randn(self.dim)
 
+
 dataset = GaussianDataset(Configuration(), std=1.)
 loader = DataLoader(dataset, batch_size=128)
+
+
+def load_mnist(train=True):
+    from torchvision.datasets import MNIST
+    from torchvision.transforms import ToTensor
+
+    mac_certificates = Path("/etc/ssl/cert.pem")
+    if sys.platform == "darwin" and ssl.get_default_verify_paths().cafile is None:
+        if mac_certificates.is_file():
+            os.environ.setdefault("SSL_CERT_FILE", str(mac_certificates))
+
+    data_dir = Path(__file__).resolve().parents[1] / "data" / "MNIST"
+    return MNIST(root=data_dir, train=train, transform=ToTensor(), download=True)
