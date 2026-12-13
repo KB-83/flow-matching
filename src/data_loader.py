@@ -12,32 +12,14 @@ in the classes, we need functions :
 - getting next (to iterate over the dataset deterministically ?)
 """
 
-import math
 import os
 import ssl
 import sys
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
 from pathlib import Path
 
 import torch
-from torch.utils.data import DataLoader, IterableDataset
-
-@dataclass 
-class Configuration:
-    mini_batch_size: int = 1
-    batch_size: int = 100
-    number_steps:  int = 100
-    lr : float = 2e-4
-    weight_decay : float = 1e-5
-    input_dim: list[int] | tuple[int, ...] = (1, 28, 28)
-    VAE_latent_dim: int = 50
-    device: str = "cpu"
-
-    @property
-    def flat_input_dim(self) -> int:
-        return math.prod(self.input_dim)
-
+from torch.utils.data import DataLoader, IterableDataset, Subset
 
 class Dataloader(ABC):
     @abstractmethod
@@ -104,4 +86,31 @@ def load_cifar(train=True):
 
     data_dir = Path(__file__).resolve().parents[1] / "data" / "CIFAR10"
     return CIFAR10(root=data_dir, train=train, transform=ToTensor(), download=True)
+
+
+class UnifSampler:
+    def __init__(self, dataset):
+        self.dataset = dataset
+
+    def random_sample(self, n_sample):
+        indices = torch.randint(len(self.dataset), (n_sample,)).tolist()
+        images = [self.dataset[index][0] for index in indices]
+        return torch.stack(images).flatten(1)
+
+
+class HorseSampler(UnifSampler):
+    def __init__(self, dataset):
+        horse_label = dataset.class_to_idx["horse"]
+        horse_indices = [i for i, label in enumerate(dataset.targets) if label == horse_label]
+        super().__init__(Subset(dataset, horse_indices))
+
+
+if __name__=="__main__":
+    mnistSampler = UnifSampler(load_mnist())
+    cifarSampler = UnifSampler(load_cifar())
+    img1 = mnistSampler.random_sample(1)
+    img2 = cifarSampler.random_sample(1)
+    print('1:', img1.shape, '2:', img2.shape)
+    # cifar : 3072 mnist : 784
+
 

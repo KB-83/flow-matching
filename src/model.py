@@ -104,10 +104,10 @@ class ResBlock(nn.Module):
         return h + self.skip(x)
 
 class UNet(nn.Module):
-    def __init__(self, ch : int = 32, emb_dim : int = 128):
+    def __init__(self, ch : int = 32, emb_dim : int = 128, image_channels : int = 1):
         super(UNet, self).__init__()
         self.time_emb = TimeEmbedding(emb_dim)
-        self.conv_in = nn.Conv2d(1, ch, 3, padding = 1)
+        self.conv_in = nn.Conv2d(image_channels, ch, 3, padding = 1)
 
         self.enc1 = ResBlock(ch, ch, emb_dim)                                     # 28 x 28
         self.down1 = nn.Conv2d(ch, ch, 3, stride = 2, padding = 1)                # 28 -> 14
@@ -121,10 +121,10 @@ class UNet(nn.Module):
         self.up1 = nn.Sequential(nn.Upsample(scale_factor = 2), nn.Conv2d(2 * ch, ch, 3, padding = 1))       # 14 -> 28
         self.dec1 = ResBlock(2 * ch, ch, emb_dim)                                 # 28 x 28
 
-        self.conv_out = nn.Sequential(nn.GroupNorm(8, ch), nn.ReLU(), nn.Conv2d(ch, 1, 3, padding = 1))
+        self.conv_out = nn.Sequential(nn.GroupNorm(8, ch), nn.ReLU(), nn.Conv2d(ch, image_channels, 3, padding = 1))
 
     def forward(self, x : torch.Tensor, t : torch.Tensor):
-        emb = self.time_emb(t)
+        emb = self.time_emb(t.flatten())
         x = self.conv_in(x)
 
         h1 = self.enc1(x, emb)
@@ -138,3 +138,25 @@ class UNet(nn.Module):
         dec1 = self.dec1(torch.cat([up1, h1], dim=1), emb)
         output = self.conv_out(dec1)
         return output
+
+
+class MNISTVelocity(MLP):
+    def __init__(self, config):
+        super().__init__(config)
+        self.pixel_rate = torch.nn.Parameter(torch.full((config.flat_input_dim,), -3.0))
+
+    def forward(self, x, t):
+        return super().forward(x, t) + self.pixel_rate * x
+
+
+class CIFARVelocity(UNet):
+    def __init__(self):
+        super().__init__(image_channels=3)
+
+    def forward(self, x, t):
+        image = x.reshape(x.shape[0], 3, 32, 32)
+        return super().forward(image, t).flatten(1)
+
+
+def loss_function(predicted_v, target_v):
+    return torch.mean((predicted_v - target_v)**2)
