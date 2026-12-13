@@ -5,7 +5,15 @@ import matplotlib.pyplot as plt
 import torch
 
 def print_image_tensor(image : torch.Tensor):
-    plt.imshow(image.detach().cpu().numpy()[0,0,:,:], cmap = 'gray', vmin = 0, vmax = 1)
+    """Display one CHW image, or the first image in an NCHW batch."""
+    image = image.detach().cpu()
+    if image.ndim == 4:
+        image = image[0]
+
+    if image.shape[0] == 1:
+        plt.imshow(image[0].numpy(), cmap='gray', vmin=0, vmax=1)
+    else:
+        plt.imshow(image.permute(1, 2, 0).numpy())
     plt.axis('off')
     plt.show()
 

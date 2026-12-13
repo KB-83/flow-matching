@@ -90,3 +90,18 @@ def load_mnist(train=True):
 
     data_dir = Path(__file__).resolve().parents[1] / "data" / "MNIST"
     return MNIST(root=data_dir, train=train, transform=ToTensor(), download=True)
+
+
+def load_cifar(train=True):
+    from torchvision.datasets import CIFAR10
+    from torchvision.transforms import ToTensor
+
+    # return CIFAR10(root = './data/CIFAR10/', train = True, transform=ToTensor(), download=True)
+    mac_certificates = Path("/etc/ssl/cert.pem")
+    if sys.platform == "darwin" and ssl.get_default_verify_paths().cafile is None:
+        if mac_certificates.is_file():
+            os.environ.setdefault("SSL_CERT_FILE", str(mac_certificates))
+
+    data_dir = Path(__file__).resolve().parents[1] / "data" / "CIFAR10"
+    return CIFAR10(root=data_dir, train=train, transform=ToTensor(), download=True)
+
