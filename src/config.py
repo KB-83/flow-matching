@@ -12,6 +12,9 @@ class Configuration:
     input_dim: list[int] | tuple[int, ...] = (1, 28, 28)
     VAE_latent_dim: int = 50
     device: str = "cpu"
+    experiment_name: str | None = None
+    trunc_plot: int = 100
+    VAE_beta: float = 3.0
 
     @property
     def flat_input_dim(self) -> int:

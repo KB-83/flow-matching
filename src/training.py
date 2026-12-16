@@ -8,7 +8,7 @@ from scipy.special import logsumexp
 
 from .data_loader import Gaussian
 from .model import loss_function
-from .plot import show_images
+from .plot import show_images, load_history
 
 
 def train_cnf(model, config, dataloader, *, return_pairs=False, use_ot=False, progress_every=0):
@@ -57,16 +57,25 @@ def train_cnf(model, config, dataloader, *, return_pairs=False, use_ot=False, pr
 def train_vae(model, config, dataloader, nll, show_progress=True):
     device = config.device
 
-    model.train()
     optimizer = torch.optim.AdamW(
         model.parameters(),
         lr = config.lr,
         weight_decay = config.weight_decay)
+    history = {
+        "step": [],
+        "loss": [],
+        "reconstruction": [],
+        "kl": [],
+        "grad_norm": []
+    }
+    start_step, history = load_history(config, model, optimizer, history)
+    
+    model.train()
     batch_size = config.mini_batch_size
     iterator = iter(dataloader)
 
     start = perf_counter()
-    for i in range(config.number_steps):
+    for i in range(start_step, start_step + config.number_steps):
         try:
             x, _ = next(iterator)
             x = x.to(device)
@@ -79,22 +88,38 @@ def train_vae(model, config, dataloader, nll, show_progress=True):
         optimizer.zero_grad()
         x_hat, mu, logvar2 = model(x)
 
-        reconstruction_loss = torch.stack([nll(x_hat[i], x[i].reshape(-1)) for i in range(batch_size)]).mean()
-        KL_divergence = 0.5 * (torch.sum(mu * mu + torch.exp(logvar2) - logvar2 - 1, dim=1).mean())
-        elbo = reconstruction_loss + KL_divergence
+        reconstruction_loss = nll(
+            x_hat, x.flatten(1), reduction="sum"
+        ) / x.size(0)
+
+        KL_divergence = 0.5 * (
+            mu.square() + logvar2.exp() - logvar2 - 1
+        ).sum(dim=1).mean()
+        
+        elbo = reconstruction_loss + config.VAE_beta * KL_divergence
+
         elbo.backward()
+        grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=10.0)
         optimizer.step()
+
+        history["step"].append(i + 1)
+        history["loss"].append(elbo.item())
+        history["reconstruction"].append(reconstruction_loss.item())
+        history["kl"].append(KL_divergence.item())
+        history["grad_norm"].append(grad_norm.item())
 
         if show_progress and (i+1) % 100 == 0:
             end = perf_counter()
-            print(f"{i+1}-th iteration | loss {elbo} | time (s) {end - start}")
-            start = end
-        if show_progress and (i+1) % 500 == 0:
-            samples = model.eval().sample(8).reshape(8, *config.input_dim)
-            # show_images(torch.cat(x, samples, dim=0))
-            show_images(samples)
+            get_mean = lambda x: torch.tensor(x[-100:]).mean()
 
-    return model
+            print(f"{i+1}-th iteration | time (s) {(end - start):.3f}", end ="")
+            for name in ["loss", "reconstruction", "kl", "grad_norm"]:
+                print(f" | {name} {get_mean(history[name]):.3f}", end = "")
+            print()
+            start = end
+
+    end_step = start_step + config.number_steps
+    return model, optimizer, history, end_step 
 
 
 @torch.no_grad()

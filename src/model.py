@@ -38,27 +38,14 @@ class MLP(nn.Module):
         return self.net(x + time_embed)
 
 class VAE(nn.Module):
-    def __init__(self, config):
-        super(VAE, self).__init__()
+    def __init__(self, config, encoder, decoder, fc_mu, fc_logvar2):
+        super().__init__()
         self.device = config.device
         self.latent_dim = config.VAE_latent_dim
-        self.encoder = nn.Sequential(
-            nn.Flatten(),
-            nn.Linear(config.flat_input_dim, 512),
-            nn.ReLU(),
-            nn.Linear(512, 256),
-            nn.ReLU(),
-        )
-        self.fc_mu = nn.Linear(256, self.latent_dim)
-        self.fc_logvar2 = nn.Linear(256, self.latent_dim)
-        self.decoder = nn.Sequential(
-            nn.Linear(self.latent_dim, 256),
-            nn.ReLU(),
-            nn.Linear(256, 512),
-            nn.ReLU(),
-            nn.Linear(512, config.flat_input_dim),
-            nn.Sigmoid()
-        )
+        self.encoder = encoder 
+        self.decoder = decoder 
+        self.fc_mu = fc_mu
+        self.fc_logvar2 = fc_logvar2
 
     def encode(self, x):
         x = self.encoder(x)
@@ -70,7 +57,7 @@ class VAE(nn.Module):
     def reparametrize(self, mu, logvar2):
         epsilon = torch.randn_like(mu, device=self.device)
         return mu + epsilon * torch.exp(0.5 * logvar2)
-
+    
     def forward(self, x):
         mu, logvar2 = self.encode(x)
         z = self.reparametrize(mu, logvar2)
@@ -81,6 +68,34 @@ class VAE(nn.Module):
     def sample(self, n : int = 1):
         z = torch.randn((n, self.latent_dim), device=self.device)
         return self.decode(z)
+
+def load_mlp_vae(config):
+    encoder = nn.Sequential(
+        nn.Flatten(),
+        nn.Linear(config.flat_input_dim, 512),
+        nn.ReLU(),
+        nn.Linear(512, 1024),
+        nn.ReLU(),
+        nn.Linear(1024, 512),
+        nn.ReLU(),
+        nn.Linear(512, 256),
+        nn.ReLU(),
+    )
+    fc_mu = nn.Linear(256, config.VAE_latent_dim)
+    fc_logvar2 = nn.Linear(256, config.VAE_latent_dim)
+    decoder = nn.Sequential(
+        nn.Linear(config.VAE_latent_dim, 256),
+        nn.ReLU(),
+        nn.Linear(256, 512),
+        nn.ReLU(),
+        nn.Linear(512, 1024),
+        nn.ReLU(),
+        nn.Linear(1024, 512),
+        nn.ReLU(),
+        nn.Linear(512, config.flat_input_dim),
+        nn.Sigmoid()
+    )
+    return VAE(config, encoder, decoder, fc_mu, fc_logvar2)
 
 class ResBlock(nn.Module):
     def __init__(self, in_ch : int, out_ch : int, emb_dim : int):
