@@ -74,9 +74,9 @@ def load_mnist(train=True):
     return MNIST(root=data_dir, train=train, transform=ToTensor(), download=True)
 
 
-def load_cifar(train=True):
+def load_cifar(train=True, *, centered=False):
     from torchvision.datasets import CIFAR10
-    from torchvision.transforms import ToTensor
+    from torchvision.transforms import Compose, Normalize, ToTensor
 
     # return CIFAR10(root = './data/CIFAR10/', train = True, transform=ToTensor(), download=True)
     mac_certificates = Path("/etc/ssl/cert.pem")
@@ -85,7 +85,8 @@ def load_cifar(train=True):
             os.environ.setdefault("SSL_CERT_FILE", str(mac_certificates))
 
     data_dir = Path(__file__).resolve().parents[1] / "data" / "CIFAR10"
-    return CIFAR10(root=data_dir, train=train, transform=ToTensor(), download=True)
+    transform = Compose([ToTensor(), Normalize((0.5,) * 3, (0.5,) * 3)]) if centered else ToTensor()
+    return CIFAR10(root=data_dir, train=train, transform=transform, download=True)
 
 
 class UnifSampler:

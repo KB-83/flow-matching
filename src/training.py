@@ -11,9 +11,10 @@ from .model import loss_function
 from .plot import show_images, load_history
 
 
-def train_cnf(model, config, dataloader, *, return_pairs=False, use_ot=False, progress_every=0):
+def train_cnf(model, config, dataloader, *, return_pairs=False, use_ot=False, progress_every=0, max_seconds=None):
 
-    model.train()
+    device = config.device
+    model.to(device).train()
     optimizer = torch.optim.AdamW(
         model.parameters(),
         lr =  config.lr,
@@ -31,7 +32,9 @@ def train_cnf(model, config, dataloader, *, return_pairs=False, use_ot=False, pr
         if use_ot:
             plan = ot_plan(x0, x1)
             x1 = x1[plan.argmax(dim=1)]
-        t = torch.rand(mini_batch_size, 1)
+        x0 = x0.to(device)
+        x1 = x1.to(device)
+        t = torch.rand(mini_batch_size, 1, device=device)
         x_t = (1-t) * x0 + t * x1
         target_v = x1 - x0
 
@@ -42,14 +45,20 @@ def train_cnf(model, config, dataloader, *, return_pairs=False, use_ot=False, pr
         optimizer.step()
         last_pairs = (x0, x1)
 
-        if progress_every and (step == 1 or step % progress_every == 0 or step == config.number_steps):
-            elapsed = perf_counter() - start
+        elapsed = perf_counter() - start
+        time_limit_reached = max_seconds is not None and elapsed >= max_seconds
+        if progress_every and (step == 1 or step % progress_every == 0 or step == config.number_steps or time_limit_reached):
             remaining = elapsed * (config.number_steps - step) / step
+            if max_seconds is not None:
+                remaining = min(remaining, max(0, max_seconds - elapsed))
             print(
                 f"Step {step:,}/{config.number_steps:,} | loss {loss.item():.4f} | "
                 f"elapsed {elapsed / 60:.1f} min | estimated remaining {remaining / 60:.1f} min",
                 flush=True,
             )
+        if time_limit_reached:
+            print(f"Training time limit reached at step {step:,}. Generating samples next.", flush=True)
+            break
 
     return (model, last_pairs) if return_pairs else model
 

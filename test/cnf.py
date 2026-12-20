@@ -3,13 +3,14 @@ from argparse import ArgumentParser
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+import torch
 
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from src.config import Configuration
-from src.data_loader import Gaussian, UnifSampler, load_mnist, load_cifar
-from src.model import CIFARVelocity, MNISTVelocity
+from src.data_loader import Gaussian, HorseSampler, UnifSampler, load_cifar, load_mnist
+from src.model import CIFARHorseVelocity, CIFARVelocity, MNISTVelocity
 from src.plot import show_images
 from src.training import sample, train_cnf
 
@@ -35,16 +36,39 @@ def testMNIST():
 
 def testCIFAR():
     parser = ArgumentParser(description="Train OT-CNF on CIFAR-10 and show generated samples.")
-    parser.add_argument("--steps", type=int, default=300, help="Number of training updates.")
+    parser.add_argument("--steps", type=int, help="Maximum updates. Defaults to 300 for CIFAR or 10,000 for horses.")
+    parser.add_argument("--horses", action="store_true", help="Use the horse-only CIFAR-10 recipe.")
+    parser.add_argument("--device", choices=("cpu", "cuda", "mps"), default="cpu")
+    parser.add_argument("--minutes", type=float, help="Training time limit in minutes before sampling.")
     args = parser.parse_args()
-    
-    config = Configuration(input_dim=(3072,), mini_batch_size=64, number_steps=args.steps)
-    target = UnifSampler(load_cifar())
+    if args.minutes is not None and not 0 < args.minutes < float("inf"):
+        parser.error("--minutes must be finite and positive")
+    if args.device == "cuda" and not torch.cuda.is_available():
+        parser.error("CUDA is unavailable. Select a GPU runtime in Colab or use --device cpu.")
+    if args.device == "mps" and not torch.backends.mps.is_available():
+        parser.error("MPS is unavailable. Use --device cpu.")
+
+    default_steps = 10_000 if args.horses else 300
+    config = Configuration(
+        input_dim=(3072,), mini_batch_size=32 if args.horses else 64,
+        number_steps=default_steps if args.steps is None else args.steps, device=args.device,
+    )
+    if args.horses:
+        torch.manual_seed(7)
+        config.lr = 1e-3
+        target = HorseSampler(load_cifar(centered=True))
+        model = CIFARHorseVelocity()
+    else:
+        target = UnifSampler(load_cifar())
+        model = CIFARVelocity()
+    max_seconds = 60 * args.minutes if args.minutes is not None else None
     print(f"Training OT-CNF for {config.number_steps:,} steps on {config.device}...", flush=True)
-    model = train_cnf(CIFARVelocity().to(config.device), config, target, use_ot=True, progress_every=100)
+    model = train_cnf(model, config, target, use_ot=True, progress_every=100, max_seconds=max_seconds)
     print("Training complete. Generating eight samples...", flush=True)
-    noise = Gaussian(config).random_sample(8)
-    images = sample(model.eval(), noise).reshape(-1, 3, 32, 32)
+    noise = Gaussian(config).random_sample(8).to(config.device)
+    images = sample(model.eval(), noise, steps=100 if args.horses else 200).reshape(-1, 3, 32, 32)
+    if args.horses:
+        images = (images + 1) / 2
     experiments_dir = Path(__file__).resolve().parents[1] / "experiments"
     experiments_dir.mkdir(parents=True, exist_ok=True)
     output_path = experiments_dir / "cnf_cifar_samples.png"

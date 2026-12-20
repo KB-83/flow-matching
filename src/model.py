@@ -8,7 +8,8 @@ class TimeEmbedding(nn.Module):
     def __init__(self, dim : int, max_freq : float = 1000.):
         super(TimeEmbedding, self).__init__()
         self.dim = dim
-        self.freq = torch.exp(torch.linspace(0, math.log(max_freq), dim // 2))[None]
+        frequencies = torch.exp(torch.linspace(0, math.log(max_freq), dim // 2))[None]
+        self.register_buffer("freq", frequencies, persistent=False)
         self.mlp = nn.Sequential(nn.Linear(dim, dim),
                                  nn.ReLU(),
                                  nn.Linear(dim, dim))
@@ -98,13 +99,14 @@ def load_mlp_vae(config):
     return VAE(config, encoder, decoder, fc_mu, fc_logvar2)
 
 class ResBlock(nn.Module):
-    def __init__(self, in_ch : int, out_ch : int, emb_dim : int):
+    def __init__(self, in_ch: int, out_ch: int, emb_dim: int, *, time_after_norm=False):
         super(ResBlock, self).__init__()
         self.in_ch = in_ch
         self.out_ch = out_ch
         self.emb_dim = emb_dim
 
-        self.relu = nn.ReLU()
+        self.time_after_norm = time_after_norm
+        self.activation = nn.SiLU() if time_after_norm else nn.ReLU()
         self.conv2d1 = nn.Conv2d(in_ch, out_ch, 3, padding=1)
         self.conv2d2 = nn.Conv2d(out_ch, out_ch, 3, padding=1)
         self.gn1 = nn.GroupNorm(8, in_ch)
@@ -113,28 +115,42 @@ class ResBlock(nn.Module):
         self.skip = nn.Conv2d(in_ch, out_ch, 1) if in_ch != out_ch else nn.Identity()
 
     def forward(self, x : torch.Tensor, emb : torch.Tensor):
-        h = self.conv2d1(self.relu(self.gn1(x)))
-        h = h + self.lin(emb)[:,:, None, None]
-        h = self.conv2d2(self.relu(self.gn2(h)))
-        return h + self.skip(x)
+        h = self.conv2d1(self.activation(self.gn1(x)))
+        time_bias = self.lin(emb)[:, :, None, None]
+        h = self.gn2(h) + time_bias if self.time_after_norm else self.gn2(h + time_bias)
+        return self.conv2d2(self.activation(h)) + self.skip(x)
+
+
+class SpatialAttention(nn.Module):
+    def __init__(self, channels):
+        super().__init__()
+        self.norm = nn.LayerNorm(channels)
+        self.attention = nn.MultiheadAttention(channels, num_heads=4, batch_first=True)
+
+    def forward(self, x):
+        tokens = x.flatten(2).transpose(1, 2)
+        normalized = self.norm(tokens)
+        context, _ = self.attention(normalized, normalized, normalized, need_weights=False)
+        return (tokens + context).transpose(1, 2).reshape_as(x)
 
 class UNet(nn.Module):
-    def __init__(self, ch : int = 32, emb_dim : int = 128, image_channels : int = 1):
+    def __init__(self, ch: int = 32, emb_dim: int = 128, image_channels: int = 1, *, attention=False, time_after_norm=False):
         super(UNet, self).__init__()
         self.time_emb = TimeEmbedding(emb_dim)
         self.conv_in = nn.Conv2d(image_channels, ch, 3, padding = 1)
 
-        self.enc1 = ResBlock(ch, ch, emb_dim)                                     # 28 x 28
-        self.down1 = nn.Conv2d(ch, ch, 3, stride = 2, padding = 1)                # 28 -> 14
-        self.enc2 = ResBlock(ch, 2 * ch, emb_dim)                                 # 14 x 14
-        self.down2 = nn.Conv2d(2 * ch, 2 * ch, 3, stride = 2, padding = 1)        # 14 -> 7
+        self.enc1 = ResBlock(ch, ch, emb_dim, time_after_norm=time_after_norm)
+        self.down1 = nn.Conv2d(ch, ch, 3, stride = 2, padding = 1)
+        self.enc2 = ResBlock(ch, 2 * ch, emb_dim, time_after_norm=time_after_norm)
+        self.down2 = nn.Conv2d(2 * ch, 2 * ch, 3, stride = 2, padding = 1)
 
-        self.mid = ResBlock(2 * ch, 2 * ch, emb_dim)                              # 7 x 7
+        self.mid = ResBlock(2 * ch, 2 * ch, emb_dim, time_after_norm=time_after_norm)
+        self.attention = SpatialAttention(2 * ch) if attention else nn.Identity()
 
-        self.up2 = nn.Sequential(nn.Upsample(scale_factor = 2), nn.Conv2d(2 * ch, 2 * ch, 3, padding = 1))   # 7 -> 14
-        self.dec2 = ResBlock(4 * ch, 2 * ch, emb_dim)                             # 14 x 14
-        self.up1 = nn.Sequential(nn.Upsample(scale_factor = 2), nn.Conv2d(2 * ch, ch, 3, padding = 1))       # 14 -> 28
-        self.dec1 = ResBlock(2 * ch, ch, emb_dim)                                 # 28 x 28
+        self.up2 = nn.Sequential(nn.Upsample(scale_factor = 2), nn.Conv2d(2 * ch, 2 * ch, 3, padding = 1))
+        self.dec2 = ResBlock(4 * ch, 2 * ch, emb_dim, time_after_norm=time_after_norm)
+        self.up1 = nn.Sequential(nn.Upsample(scale_factor = 2), nn.Conv2d(2 * ch, ch, 3, padding = 1))
+        self.dec1 = ResBlock(2 * ch, ch, emb_dim, time_after_norm=time_after_norm)
 
         self.conv_out = nn.Sequential(nn.GroupNorm(8, ch), nn.ReLU(), nn.Conv2d(ch, image_channels, 3, padding = 1))
 
@@ -144,7 +160,7 @@ class UNet(nn.Module):
 
         h1 = self.enc1(x, emb)
         h2 = self.enc2(self.down1(h1), emb)
-        mid = self.mid(self.down2(h2), emb)
+        mid = self.attention(self.mid(self.down2(h2), emb))
 
         up2 = self.up2(mid)
         dec2 = self.dec2(torch.cat([up2, h2], dim=1), emb)
@@ -165,12 +181,21 @@ class MNISTVelocity(MLP):
 
 
 class CIFARVelocity(UNet):
-    def __init__(self):
-        super().__init__(image_channels=3)
+    def __init__(self, *, emb_dim=128, attention=False, time_after_norm=False):
+        super().__init__(emb_dim=emb_dim, image_channels=3, attention=attention, time_after_norm=time_after_norm)
 
     def forward(self, x, t):
         image = x.reshape(x.shape[0], 3, 32, 32)
         return super().forward(image, t).flatten(1)
+
+
+class CIFARHorseVelocity(CIFARVelocity):
+    def __init__(self):
+        super().__init__(emb_dim=64, attention=True, time_after_norm=True)
+        self.pixel_rate = nn.Parameter(torch.full((3 * 32 * 32,), -3.0))
+
+    def forward(self, x, t):
+        return super().forward(x, t) + self.pixel_rate * x
 
 
 def loss_function(predicted_v, target_v):
