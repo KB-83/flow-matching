@@ -1,10 +1,13 @@
 """Draw images, image grids, and CNF velocity fields, save models and training history."""
 
+import json
+from dataclasses import asdict
 import pandas as pd 
 import matplotlib.pyplot as plt
 import numpy as np
 import torch
 from pathlib import Path
+from src.config import Configuration
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 RESULTS_DIR = ROOT_DIR / "results"
@@ -23,7 +26,7 @@ def print_image_tensor(image : torch.Tensor):
     plt.show()
 
 
-def show_images(images: torch.Tensor, config = None, name = None, nrow: int = 8):
+def show_images(images: torch.Tensor, config = None, name = None, nrow = 8, show = True):
     """Show a grayscale or RGB batch with nrow images per row."""
     images = images.detach().cpu().permute(0, 2, 3, 1).numpy()
     n, height, width, channels = images.shape
@@ -53,7 +56,8 @@ def show_images(images: torch.Tensor, config = None, name = None, nrow: int = 8)
             bbox_inches="tight",
             pad_inches=0
         )
-    plt.show()
+    if show:
+        plt.show()
 
 
 def drawField(field, times, input_data, *, distributions=()):
@@ -82,28 +86,72 @@ def drawField(field, times, input_data, *, distributions=()):
 
     return figure
 
+def load_config(config: Configuration) -> Configuration:
+    if config.experiment_name is None:
+        return config
+
+    config_path = RESULTS_DIR / config.experiment_name / "config.json"
+
+    if not config_path.is_file():
+        return config
+
+    with open(config_path) as f:
+        saved_config = Configuration(**json.load(f))
+
+    print("Loaded hyperparameters from the last run!")
+    # Parameters that can change between runs
+    saved_config.number_steps = config.number_steps
+    saved_config.device = config.device
+    saved_config.experiment_name = config.experiment_name
+
+    return saved_config
+
+def save_checkpoint(history, config, model, optimizer, step, fig=None):
+    if config.experiment_name == None:
+        return
+    
+    save_dir = RESULTS_DIR / config.experiment_name
+    save_dir.mkdir(parents=True, exist_ok=True)
+
+    df = pd.DataFrame(history)
+    df.to_csv(save_dir / "history.csv", index=False)
+
+    with open(save_dir / "config.json", "w") as f:
+        json.dump(asdict(config), f, indent=4)
+    if fig != None:
+        fig.savefig(save_dir / "curves.png", dpi=300)
+    torch.save({
+        "step": step,
+        "model": model.state_dict(),
+        "optimizer": optimizer.state_dict(),
+    }, save_dir / "checkpoint.pt")
+
 def plot_history(history, config, model=None, optimizer=None, step=None):
     save = (config.experiment_name != None)
 
-    df = pd.DataFrame(history)
-    if save:
-        save_dir = RESULTS_DIR / config.experiment_name
-        save_dir.mkdir(parents=True, exist_ok=True)
-        df.to_csv(save_dir / "history.csv", index=False)
-
-    fig, axes = plt.subplots(2, 2, figsize=(12, 8))
-
     excluded = ["time", "step", "steps", "epoch"]
     keys = [key for key in history.keys() if key not in excluded]
+    n_metrics = len(keys)
+    ncols = min(2, n_metrics)
+    nrows = (n_metrics + ncols - 1) // ncols
+
+    fig, axes = plt.subplots(
+        nrows, ncols,
+        figsize=(6 * ncols, 4 * nrows),
+        squeeze=False
+    )
+
+    df = pd.DataFrame(history)
+    trunc = config.trunc_plot if len(df) > config.trunc_plot else 0
     for ax, metric in zip(
         axes.flatten(),
         keys
     ):
-        ax.plot(df["step"][config.trunc_plot:], df[metric][config.trunc_plot:], alpha=0.2, label="Raw")
+        ax.plot(df["step"][trunc:], df[metric][trunc:], alpha=0.2, label="Raw")
 
         ax.plot(
-            df["step"][config.trunc_plot:],
-            df[metric][config.trunc_plot:].rolling(window=100, min_periods=1).mean(),
+            df["step"][trunc:],
+            df[metric][trunc:].rolling(window=100, min_periods=1).mean(),
             label="Moving average"
         )
         ax.legend()
@@ -111,17 +159,12 @@ def plot_history(history, config, model=None, optimizer=None, step=None):
         ax.set_xlabel("Training step")
         ax.set_ylabel(metric)
         ax.grid(alpha=0.2)
-
+    for ax in axes.flatten()[n_metrics:]:
+        ax.remove()
     fig.tight_layout()
 
     if save:
-        save_dir = RESULTS_DIR / config.experiment_name
-        fig.savefig(save_dir / "curves.png", dpi=300)
-        torch.save({
-            "step": step,
-            "model": model.state_dict(),
-            "optimizer": optimizer.state_dict(),
-        }, save_dir / "checkpoint.pt")
+        save_checkpoint(history, config, model, optimizer, step, fig)
 
     plt.show()
     plt.close(fig)

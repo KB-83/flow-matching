@@ -12,7 +12,7 @@ if not __package__:
 from src.config import Configuration
 from src.data_loader import load_mnist
 from src.model import load_mlp_vae
-from src.plot import show_images, plot_history
+from src.plot import *
 from src.training import train_vae
 
 if __name__ == "__main__":
@@ -27,6 +27,7 @@ if __name__ == "__main__":
     parser.add_argument("--name", type=str, default=None, help="Experiment name (in order to save results).")
     args = parser.parse_args()
     config = Configuration(device=device, mini_batch_size=args.batch, number_steps=args.steps, experiment_name=args.name)
+    config = load_config(config) # loads hyperparameters if the experiment name has already been used
 
     # loading dataset
     print("Loading MNIST...", flush=True)
@@ -34,7 +35,7 @@ if __name__ == "__main__":
     train_loader = DataLoader(train_dataset, batch_size=config.mini_batch_size, shuffle=True)
 
     # training the model 
-    print(f"Experiment name {config.experiment_name}", flush=True)
+    print(f"Experiment name {config.experiment_name} (fill a name using --name in order to save results)", flush=True)
     print(f"Training the VAE for {config.number_steps} steps and batch size {config.mini_batch_size}...", flush=True)
     model, optimizer, history, end_step = train_vae(
         load_mlp_vae(config).to(device), config, train_loader, nn.functional.binary_cross_entropy

@@ -46,7 +46,7 @@ class Gaussian(Dataloader):
 
     def random_sample(self, n_sample, distinct = False):
         # since the gaussian has no atoms, the parameter distinct can be ignored with probability 1
-        sz = (n_sample,) + (self.dim if isinstance(self.dim, tuple) else (self.dim,))
+        sz = (n_sample,) + self.dim
         return self.mu[None, :] + self.std * torch.randn(sz)
 
 class GaussianDataset(IterableDataset):

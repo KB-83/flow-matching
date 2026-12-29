@@ -8,7 +8,7 @@ from scipy.special import logsumexp
 
 from .data_loader import Gaussian
 from .model import loss_function
-from .plot import show_images, load_history
+from .plot import *
 
 
 def train_cnf(model, config, dataloader, *, return_pairs=False, use_ot=False, progress_every=0, max_seconds=None):
@@ -20,13 +20,21 @@ def train_cnf(model, config, dataloader, *, return_pairs=False, use_ot=False, pr
         lr =  config.lr,
         weight_decay = config.weight_decay
     )
+    history = {
+        "step": [], # maybe not necessary ?
+        "loss": [],
+        "grad_norm": []
+    }
+    start_step, history = load_history(config, model, optimizer, history)
     mini_batch_size = config.mini_batch_size
 
     gaussian = Gaussian(config)
     last_pairs = None
     start = perf_counter()
+    last_checkpoint = perf_counter()
 
-    for step in range(1, config.number_steps + 1):
+    config.number_steps += start_step
+    for step in range(start_step + 1, config.number_steps + 1):
         x0 = gaussian.random_sample(mini_batch_size)
         x1 = dataloader.random_sample(mini_batch_size)
         if use_ot:
@@ -43,12 +51,16 @@ def train_cnf(model, config, dataloader, *, return_pairs=False, use_ot=False, pr
         loss = loss_function(predicted_v, target_v)
         loss.backward()
         optimizer.step()
+        grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=float('inf'))
         last_pairs = (x0, x1)
 
+        history["step"].append(step)
+        history["loss"].append(loss.item())
+        history["grad_norm"].append(grad_norm.item())
         elapsed = perf_counter() - start
         time_limit_reached = max_seconds is not None and elapsed >= max_seconds
         if progress_every and (step == 1 or step % progress_every == 0 or step == config.number_steps or time_limit_reached):
-            remaining = elapsed * (config.number_steps - step) / step
+            remaining = elapsed * (config.number_steps - step) / (step - start_step)
             if max_seconds is not None:
                 remaining = min(remaining, max(0, max_seconds - elapsed))
             print(
@@ -60,7 +72,13 @@ def train_cnf(model, config, dataloader, *, return_pairs=False, use_ot=False, pr
             print(f"Training time limit reached at step {step:,}. Generating samples next.", flush=True)
             break
 
-    return (model, last_pairs) if return_pairs else model
+        if perf_counter() - last_checkpoint >= config.checkpoint_interval:
+            save_checkpoint(history, config, model, optimizer, step)
+            last_checkpoint = perf_counter()
+
+    end_step = history["step"][-1] if history["step"] else start_step
+    save_checkpoint(history, config, model, optimizer, step)
+    return (model, last_pairs) if return_pairs else (model, optimizer, history, end_step)
 
 
 def train_vae(model, config, dataloader, nll, show_progress=True):
@@ -80,11 +98,14 @@ def train_vae(model, config, dataloader, nll, show_progress=True):
     start_step, history = load_history(config, model, optimizer, history)
     
     model.train()
-    batch_size = config.mini_batch_size
+    # batch_size = config.mini_batch_size
     iterator = iter(dataloader)
 
-    start = perf_counter()
-    for i in range(start_step, start_step + config.number_steps):
+    prec_t = perf_counter()
+    begin_t = prec_t
+    last_checkpoint = perf_counter()
+    config.number_steps += start_step
+    for step in range(start_step + 1, config.number_steps + 1):
         try:
             x, _ = next(iterator)
             x = x.to(device)
@@ -111,23 +132,28 @@ def train_vae(model, config, dataloader, nll, show_progress=True):
         grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=10.0)
         optimizer.step()
 
-        history["step"].append(i + 1)
+        history["step"].append(step)
         history["loss"].append(elbo.item())
         history["reconstruction"].append(reconstruction_loss.item())
         history["kl"].append(KL_divergence.item())
         history["grad_norm"].append(grad_norm.item())
 
-        if show_progress and (i+1) % 100 == 0:
-            end = perf_counter()
+        if show_progress and step % 100 == 0:
+            cur_t = perf_counter()
             get_mean = lambda x: torch.tensor(x[-100:]).mean()
 
-            print(f"{i+1}-th iteration | time (s) {(end - start):.3f}", end ="")
+            print(f"{step}-th iteration | time (s) {(cur_t - prec_t):.3f}", end ="")
             for name in ["loss", "reconstruction", "kl", "grad_norm"]:
                 print(f" | {name} {get_mean(history[name]):.3f}", end = "")
-            print()
-            start = end
+            print(f" | elapsed {(cur_t - begin_t) / 60:.1f} min")
+            prec_t = cur_t
 
-    end_step = start_step + config.number_steps
+        if perf_counter() - last_checkpoint >= config.checkpoint_interval:
+            save_checkpoint(history, config, model, optimizer, step)
+            last_checkpoint = perf_counter()
+
+    end_step = history["step"][-1] if history["step"] else start_step
+    save_checkpoint(history, config, model, optimizer, step)
     return model, optimizer, history, end_step 
 
 
