@@ -43,8 +43,10 @@ if __name__ == "__main__":
               "cifar": load_cifar,
               "cifar_horses": load_cifar_horses,
               "fashion_mnist": load_fashion_mnist}
-    if loader.get(config.dataset) == None:
-        print(f"The dataset name {config.dataset} you provided is incorrect.")
+    if config.dataset not in loader:
+        parser.error(f"Unknown dataset: {config.dataset}")
+    if config.dataset in ("cifar", "cifar_horses"):
+        config.input_dim = (3, 32, 32)
     train_loader = loader[config.dataset](config.batch_size)
 
     # training the model 
@@ -62,8 +64,7 @@ if __name__ == "__main__":
     show_images(samples, config, "Samples")
 
     # plotting reconstruction
-    eval_dataset = load_mnist(train=False)
-    eval_loader = DataLoader(eval_dataset, batch_size=8, shuffle=True)
+    eval_loader = loader[config.dataset](8, train=False)
     iterator = iter(eval_loader)
     x, _ = next(iterator)
     x = x.to(device)

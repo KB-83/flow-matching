@@ -49,7 +49,7 @@ def load_cifar(batch_size, train=True, *, centered=False):
     return dataloader(CIFAR10(root=data_dir, train=train, transform=transform, download=True), batch_size)
 
 def load_cifar_horses(batch_size, train=True, *, centered=False):
-    cifar = load_cifar(batch_size, train, centered=centered)
+    cifar = load_cifar(batch_size, train, centered=centered).dataset
     horse_label = cifar.class_to_idx["horse"]
     horse_indices = [i for i, label in enumerate(cifar.targets) if label == horse_label]
     return dataloader(Subset(cifar, horse_indices), batch_size)

@@ -25,7 +25,7 @@ def testMNIST():
                     nb_steps=args.steps, experiment_name=args.name)
     config = load_config(config) # loads hyperparameters if the experiment name has already been used
 
-    target = DataLoader(load_mnist(), batch_size=config.batch_size, shuffle=True)
+    target = load_mnist(config.batch_size)
     print(f"training OT-CNF for {config.nb_steps} steps...", flush=True)
 
     model, optimizer, history, end_step = train_cnf(MNISTVelocity(config), config, target, use_ot=True)
@@ -59,6 +59,7 @@ def testCIFAR():
 
     default_steps = 10_000 if args.horses else 300
     config = Config(
+        dataset="cifar_horses" if args.horses else "cifar",
         input_dim=(3072,), batch_size=32 if args.horses else 64, experiment_name=args.name,
         nb_steps=default_steps if args.steps is None else args.steps, device=args.device,
     )
@@ -100,7 +101,7 @@ def testFashionMNIST():
     parser.add_argument("--name", type=str, default=None, help="Experiment name (in order to save results).")
     args = parser.parse_args()
     
-    config = Config(input_dim=(784,), batch_size=64,
+    config = Config(dataset="fashion_mnist", input_dim=(784,), batch_size=64,
                     nb_steps=args.steps, experiment_name=args.name)
     config = load_config(config) # loads hyperparameters if the experiment name has already been used
 
@@ -122,6 +123,11 @@ def testFashionMNIST():
     plot_history(history, config, model, optimizer, end_step)
 
 if __name__ == "__main__":
-    
-    testFashionMNIST()
-
+    selector = ArgumentParser(add_help=False)
+    selector.add_argument("--dataset", choices=("mnist", "fashion_mnist", "cifar"))
+    args, remaining = selector.parse_known_args()
+    # Existing Colab commands select CIFAR through its device or horse options.
+    cifar_options = ("--horses", "--device", "--minutes")
+    default = "cifar" if any(arg.split("=")[0] in cifar_options for arg in remaining) else "mnist"
+    sys.argv[1:] = remaining
+    {"mnist": testMNIST, "fashion_mnist": testFashionMNIST, "cifar": testCIFAR}[args.dataset or default]()

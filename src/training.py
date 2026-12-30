@@ -25,7 +25,6 @@ def train_cnf(model, config, dataloader, *, return_pairs=False, use_ot=False, pr
         "grad_norm": []
     }
     start_step, history = load_history(config, model, optimizer, history)
-    batch_size = config.batch_size
 
     last_pairs = None
     start, last_checkpoint = [perf_counter()] * 2
@@ -34,22 +33,19 @@ def train_cnf(model, config, dataloader, *, return_pairs=False, use_ot=False, pr
     config.nb_steps += start_step
     for step in range(start_step + 1, config.nb_steps + 1):
         try:
-            x1, _ = next(iterator)
-            x1 = x1.to(device)
-
+            batch = next(iterator)
         except StopIteration:
             iterator = iter(dataloader)
-            x1, _ = next(iterator)
-            x1 = x1.to(device)
+            batch = next(iterator)
 
-        x1 = x1.flatten(1)
+        # Synthetic batches contain only points. Image loaders also return labels.
+        x1 = batch if torch.is_tensor(batch) else batch[0]
+        x1 = x1.flatten(1).to(device)
         x0 = torch.randn_like(x1) # we sample from the gaussian distribution
         if use_ot:
             plan = ot_plan(x0, x1)
             x1 = x1[plan.argmax(dim=1)]
-        x0 = x0.to(device)
-        x1 = x1.to(device)
-        t = torch.rand(batch_size, 1, device=device)
+        t = torch.rand(x1.size(0), 1, device=device, dtype=x1.dtype)
         x_t = (1-t) * x0 + t * x1
         target_v = x1 - x0
 
@@ -84,7 +80,8 @@ def train_cnf(model, config, dataloader, *, return_pairs=False, use_ot=False, pr
             last_checkpoint = perf_counter()
 
     end_step = history["step"][-1] if history["step"] else start_step
-    save_checkpoint(history, config, model, optimizer, step)
+    if end_step > start_step:
+        save_checkpoint(history, config, model, optimizer, end_step)
     return (model, last_pairs) if return_pairs else (model, optimizer, history, end_step)
 
 
@@ -160,7 +157,8 @@ def train_vae(model, config, dataloader, nll, show_progress=True):
             last_checkpoint = perf_counter()
 
     end_step = history["step"][-1] if history["step"] else start_step
-    save_checkpoint(history, config, model, optimizer, step)
+    if end_step > start_step:
+        save_checkpoint(history, config, model, optimizer, end_step)
     return model, optimizer, history, end_step 
 
 
