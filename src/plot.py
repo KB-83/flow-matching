@@ -7,7 +7,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import torch
 from pathlib import Path
-from src.config import Configuration
+from src.config import Config
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 RESULTS_DIR = ROOT_DIR / "results"
@@ -86,7 +86,7 @@ def drawField(field, times, input_data, *, distributions=()):
 
     return figure
 
-def load_config(config: Configuration) -> Configuration:
+def load_config(config: Config) -> Config:
     if config.experiment_name is None:
         return config
 
@@ -96,37 +96,17 @@ def load_config(config: Configuration) -> Configuration:
         return config
 
     with open(config_path) as f:
-        saved_config = Configuration(**json.load(f))
+        saved_config = Config(**json.load(f))
 
     print("Loaded hyperparameters from the last run!")
     # Parameters that can change between runs
-    saved_config.number_steps = config.number_steps
+    saved_config.nb_steps = config.nb_steps
     saved_config.device = config.device
     saved_config.experiment_name = config.experiment_name
 
     return saved_config
 
-def save_checkpoint(history, config, model, optimizer, step, fig=None):
-    if config.experiment_name == None:
-        return
-    
-    save_dir = RESULTS_DIR / config.experiment_name
-    save_dir.mkdir(parents=True, exist_ok=True)
-
-    df = pd.DataFrame(history)
-    df.to_csv(save_dir / "history.csv", index=False)
-
-    with open(save_dir / "config.json", "w") as f:
-        json.dump(asdict(config), f, indent=4)
-    if fig != None:
-        fig.savefig(save_dir / "curves.png", dpi=300)
-    torch.save({
-        "step": step,
-        "model": model.state_dict(),
-        "optimizer": optimizer.state_dict(),
-    }, save_dir / "checkpoint.pt")
-
-def plot_history(history, config, model=None, optimizer=None, step=None):
+def save_checkpoint(history, config, model, optimizer, step, show=False):
     save = (config.experiment_name != None)
 
     excluded = ["time", "step", "steps", "epoch"]
@@ -164,10 +144,29 @@ def plot_history(history, config, model=None, optimizer=None, step=None):
     fig.tight_layout()
 
     if save:
-        save_checkpoint(history, config, model, optimizer, step, fig)
+        print(f'Saved checkpoint at step {step}!')
+        save_dir = RESULTS_DIR / config.experiment_name
+        save_dir.mkdir(parents=True, exist_ok=True)
 
-    plt.show()
+        df = pd.DataFrame(history)
+        df.to_csv(save_dir / "history.csv", index=False)
+
+        with open(save_dir / "config.json", "w") as f:
+            json.dump(asdict(config), f, indent=4)
+        if fig != None:
+            fig.savefig(save_dir / "curves.png", dpi=300)
+        torch.save({
+            "step": step,
+            "model": model.state_dict(),
+            "optimizer": optimizer.state_dict(),
+        }, save_dir / "checkpoint.pt")
+
+    if show:
+        plt.show()
     plt.close(fig)
+
+def plot_history(history, config, model, optimizer, step):
+    save_checkpoint(history, config, model, optimizer, step, show=True)
 
 def load_history(config, model, optimizer, history):
     # returns starting step 

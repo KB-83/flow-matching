@@ -33,8 +33,8 @@ def train_cnf(model, config, dataloader, *, return_pairs=False, use_ot=False, pr
     start = perf_counter()
     last_checkpoint = perf_counter()
 
-    config.number_steps += start_step
-    for step in range(start_step + 1, config.number_steps + 1):
+    config.nb_steps += start_step
+    for step in range(start_step + 1, config.nb_steps + 1):
         x0 = gaussian.random_sample(mini_batch_size)
         x1 = dataloader.random_sample(mini_batch_size)
         if use_ot:
@@ -59,12 +59,12 @@ def train_cnf(model, config, dataloader, *, return_pairs=False, use_ot=False, pr
         history["grad_norm"].append(grad_norm.item())
         elapsed = perf_counter() - start
         time_limit_reached = max_seconds is not None and elapsed >= max_seconds
-        if progress_every and (step == 1 or step % progress_every == 0 or step == config.number_steps or time_limit_reached):
-            remaining = elapsed * (config.number_steps - step) / (step - start_step)
+        if progress_every and (step == 1 or step % progress_every == 0 or step == config.nb_steps or time_limit_reached):
+            remaining = elapsed * (config.nb_steps - step) / (step - start_step)
             if max_seconds is not None:
                 remaining = min(remaining, max(0, max_seconds - elapsed))
             print(
-                f"Step {step:,}/{config.number_steps:,} | loss {loss.item():.4f} | "
+                f"Step {step:,}/{config.nb_steps:,} | loss {loss.item():.4f} | "
                 f"elapsed {elapsed / 60:.1f} min | estimated remaining {remaining / 60:.1f} min",
                 flush=True,
             )
@@ -104,8 +104,8 @@ def train_vae(model, config, dataloader, nll, show_progress=True):
     prec_t = perf_counter()
     begin_t = prec_t
     last_checkpoint = perf_counter()
-    config.number_steps += start_step
-    for step in range(start_step + 1, config.number_steps + 1):
+    config.nb_steps += start_step
+    for step in range(start_step + 1, config.nb_steps + 1):
         try:
             x, _ = next(iterator)
             x = x.to(device)
@@ -125,8 +125,10 @@ def train_vae(model, config, dataloader, nll, show_progress=True):
         KL_divergence = 0.5 * (
             mu.square() + logvar2.exp() - logvar2 - 1
         ).sum(dim=1).mean()
-        
-        elbo = reconstruction_loss + config.VAE_beta * KL_divergence
+
+        warmup_step = 1000
+        beta_warmup = config.VAE_beta * min(1.0, step / warmup_step) # warm_up
+        elbo = reconstruction_loss + beta_warmup * KL_divergence
 
         elbo.backward()
         grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=10.0)

@@ -8,7 +8,7 @@ import torch
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from src.config import Configuration
+from src.config import Config
 from src.data_loader import Gaussian, HorseSampler, UnifSampler, load_cifar, load_mnist
 from src.model import CIFARHorseVelocity, CIFARVelocity, MNISTVelocity
 from src.plot import *
@@ -21,12 +21,12 @@ def testMNIST():
     parser.add_argument("--name", type=str, default=None, help="Experiment name (in order to save results).")
     args = parser.parse_args()
     
-    config = Configuration(input_dim=(784,), mini_batch_size=64,
-                           number_steps=args.steps, experiment_name=args.name)
+    config = Config(input_dim=(784,), mini_batch_size=64,
+                           nb_steps=args.steps, experiment_name=args.name)
     config = load_config(config) # loads hyperparameters if the experiment name has already been used
 
     target = UnifSampler(load_mnist())
-    print(f"training OT-CNF for {config.number_steps} steps...", flush=True)
+    print(f"training OT-CNF for {config.nb_steps} steps...", flush=True)
 
     model, optimizer, history, end_step = train_cnf(MNISTVelocity(config), config, target, use_ot=True)
     noise = Gaussian(config).random_sample(8)
@@ -58,9 +58,9 @@ def testCIFAR():
         parser.error("MPS is unavailable. Use --device cpu.")
 
     default_steps = 10_000 if args.horses else 300
-    config = Configuration(
+    config = Config(
         input_dim=(3072,), mini_batch_size=32 if args.horses else 64, experiment_name=args.name,
-        number_steps=default_steps if args.steps is None else args.steps, device=args.device,
+        nb_steps=default_steps if args.steps is None else args.steps, device=args.device,
     )
     config = load_config(config) # loads hyperparameters if the experiment name has already been used
 
@@ -73,7 +73,7 @@ def testCIFAR():
         target = UnifSampler(load_cifar())
         model = CIFARVelocity()
     max_seconds = 60 * args.minutes if args.minutes is not None else None
-    print(f"Training OT-CNF for {config.number_steps:,} steps on {config.device}...", flush=True)
+    print(f"Training OT-CNF for {config.nb_steps:,} steps on {config.device}...", flush=True)
 
     model, optimizer, history, end_step = train_cnf(model, config, target, use_ot=True, progress_every=100, max_seconds=max_seconds)
     print("Training complete. Generating eight samples...", flush=True)

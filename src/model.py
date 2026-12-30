@@ -2,6 +2,7 @@
 
 import torch
 import math
+from collections import OrderedDict
 import torch.nn as nn
 
 class TimeEmbedding(nn.Module):
@@ -70,30 +71,25 @@ class VAE(nn.Module):
         z = torch.randn((n, self.latent_dim), device=self.device)
         return self.decode(z)
 
-def load_mlp_vae(config):
+def load_mlp_vae(config, size):
+    # scaling is bad for medium and big
+    hyperparameters = {"small":  (512, 3, 256, 2),
+                       "medium": (1024, 4, 256, 4),
+                       "big":    (2048, 10, 256, 6)}
+    enc_layer_sz, enc_nb_layers, dec_layer_sz, dec_nb_layers = hyperparameters[size]
     encoder = nn.Sequential(
         nn.Flatten(),
-        nn.Linear(config.flat_input_dim, 512),
-        nn.ReLU(),
-        nn.Linear(512, 1024),
-        nn.ReLU(),
-        nn.Linear(1024, 512),
-        nn.ReLU(),
-        nn.Linear(512, 256),
-        nn.ReLU(),
+        nn.Linear(config.flat_input_dim, enc_layer_sz),
+        nn.SiLU(),
+        nn.Sequential(OrderedDict([(str(i), nn.Sequential(nn.Linear(enc_layer_sz, enc_layer_sz), nn.SiLU())) for i in range(enc_nb_layers-1)]))
     )
-    fc_mu = nn.Linear(256, config.VAE_latent_dim)
-    fc_logvar2 = nn.Linear(256, config.VAE_latent_dim)
+    fc_mu = nn.Linear(enc_layer_sz, config.VAE_latent_dim)
+    fc_logvar2 = nn.Linear(enc_layer_sz, config.VAE_latent_dim)
     decoder = nn.Sequential(
-        nn.Linear(config.VAE_latent_dim, 256),
-        nn.ReLU(),
-        nn.Linear(256, 512),
-        nn.ReLU(),
-        nn.Linear(512, 1024),
-        nn.ReLU(),
-        nn.Linear(1024, 512),
-        nn.ReLU(),
-        nn.Linear(512, config.flat_input_dim),
+        nn.Linear(config.VAE_latent_dim, dec_layer_sz),
+        nn.SiLU(),
+        nn.Sequential(OrderedDict([(str(i), nn.Sequential(nn.Linear(dec_layer_sz, dec_layer_sz), nn.SiLU())) for i in range(dec_nb_layers-1)])),
+        nn.Linear(dec_layer_sz, config.flat_input_dim),
         nn.Sigmoid()
     )
     return VAE(config, encoder, decoder, fc_mu, fc_logvar2)
