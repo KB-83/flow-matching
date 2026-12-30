@@ -53,8 +53,8 @@ def train_cnf(model, config, dataloader, *, return_pairs=False, use_ot=False, pr
         predicted_v = model(x_t, t)
         loss = loss_function(predicted_v, target_v)
         loss.backward()
+        grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=100.0)
         optimizer.step()
-        grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=float('inf'))
         last_pairs = (x0, x1)
 
         history["step"].append(step)
@@ -133,7 +133,7 @@ def train_vae(model, config, dataloader, nll, show_progress=True):
         elbo = reconstruction_loss + beta_warmup * KL_divergence
 
         elbo.backward()
-        grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=10.0)
+        grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=100.0)
         optimizer.step()
 
         history["step"].append(step)

@@ -74,7 +74,7 @@ class VAE(nn.Module):
 def load_mlp_vae(config, size):
     # scaling is bad for medium and big
     hyperparameters = {"small":  (512, 3, 256, 2),
-                       "medium": (1024, 4, 256, 4),
+                       "medium": (1024, 4, 512, 3),
                        "big":    (2048, 10, 256, 6)}
     enc_layer_sz, enc_nb_layers, dec_layer_sz, dec_nb_layers = hyperparameters[size]
     encoder = nn.Sequential(
@@ -93,6 +93,46 @@ def load_mlp_vae(config, size):
         nn.Sigmoid()
     )
     return VAE(config, encoder, decoder, fc_mu, fc_logvar2)
+
+def load_cnn_vae(config, size):
+    channels = {
+        "small": (32, 64, 128),
+        "medium": (64, 128, 256),
+        "big": (128, 256, 512),
+    }
+    if size not in channels:
+        raise ValueError(f"Unknown CNN size: {size}")
+    inputs, height, width = config.input_dim
+    encoder_layers = []
+    decoder_blocks = []
+    for outputs in channels[size]:
+        encoder_layers.extend([
+            nn.Conv2d(inputs, outputs, 4, stride=2, padding=1),
+            nn.GroupNorm(8, outputs),
+            nn.SiLU(),
+        ])
+        # Restore odd dimensions, e.g. 3 -> 7 for MNIST.
+        block = [nn.ConvTranspose2d(
+            outputs, inputs, 4, stride=2, padding=1,
+            output_padding=(height % 2, width % 2),
+        )]
+        if decoder_blocks:
+            block.extend([nn.GroupNorm(8, inputs), nn.SiLU()])
+        decoder_blocks.append(nn.Sequential(*block))
+        inputs, height, width = outputs, height // 2, width // 2
+
+    features = inputs * height * width
+    latent = config.VAE_latent_dim
+    encoder = nn.Sequential(*encoder_layers, nn.Flatten())
+    decoder = nn.Sequential(
+        nn.Linear(latent, features),
+        nn.Unflatten(1, (inputs, height, width)),
+        *reversed(decoder_blocks),
+        nn.Sigmoid(),
+        nn.Flatten(),
+    )
+    return VAE(config, encoder, decoder, nn.Linear(features, latent), nn.Linear(features, latent))
+
 
 class ResBlock(nn.Module):
     def __init__(self, in_ch: int, out_ch: int, emb_dim: int, *, time_after_norm=False):

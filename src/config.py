@@ -13,6 +13,7 @@ class Config:
     input_dim: list[int] | tuple[int, ...] = (1, 28, 28)
 
     model_size: str = "small"
+    architecture: str = "mlp"  # Legacy VAE checkpoints used the MLP.
     dataset: str = "mnist"
 
     VAE_beta: float = 1.0
