@@ -6,12 +6,11 @@ from scipy.optimize import linear_sum_assignment
 from scipy.spatial.distance import cdist
 from scipy.special import logsumexp
 
-from .data_loader import Gaussian
 from .model import loss_function
 from .plot import *
 
 
-def train_cnf(model, config, dataloader, *, return_pairs=False, use_ot=False, progress_every=0, max_seconds=None):
+def train_cnf(model, config, dataloader, *, return_pairs=False, use_ot=False, progress_every=1000, max_seconds=None):
 
     device = config.device
     model.to(device).train()
@@ -26,23 +25,31 @@ def train_cnf(model, config, dataloader, *, return_pairs=False, use_ot=False, pr
         "grad_norm": []
     }
     start_step, history = load_history(config, model, optimizer, history)
-    mini_batch_size = config.mini_batch_size
+    batch_size = config.batch_size
 
-    gaussian = Gaussian(config)
     last_pairs = None
-    start = perf_counter()
-    last_checkpoint = perf_counter()
+    start, last_checkpoint = [perf_counter()] * 2
 
+    iterator = iter(dataloader)
     config.nb_steps += start_step
     for step in range(start_step + 1, config.nb_steps + 1):
-        x0 = gaussian.random_sample(mini_batch_size)
-        x1 = dataloader.random_sample(mini_batch_size)
+        try:
+            x1, _ = next(iterator)
+            x1 = x1.to(device)
+
+        except StopIteration:
+            iterator = iter(dataloader)
+            x1, _ = next(iterator)
+            x1 = x1.to(device)
+
+        x1 = x1.flatten(1)
+        x0 = torch.randn_like(x1) # we sample from the gaussian distribution
         if use_ot:
             plan = ot_plan(x0, x1)
             x1 = x1[plan.argmax(dim=1)]
         x0 = x0.to(device)
         x1 = x1.to(device)
-        t = torch.rand(mini_batch_size, 1, device=device)
+        t = torch.rand(batch_size, 1, device=device)
         x_t = (1-t) * x0 + t * x1
         target_v = x1 - x0
 
@@ -98,12 +105,10 @@ def train_vae(model, config, dataloader, nll, show_progress=True):
     start_step, history = load_history(config, model, optimizer, history)
     
     model.train()
-    # batch_size = config.mini_batch_size
-    iterator = iter(dataloader)
 
-    prec_t = perf_counter()
-    begin_t = prec_t
-    last_checkpoint = perf_counter()
+    prec_t, begin_t, last_checkpoint = [perf_counter()] * 3
+
+    iterator = iter(dataloader)
     config.nb_steps += start_step
     for step in range(start_step + 1, config.nb_steps + 1):
         try:

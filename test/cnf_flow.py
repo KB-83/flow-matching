@@ -6,7 +6,7 @@ import torch
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from src.config import Configuration
+from src.config import Config
 from src.data_loader import Gaussian
 from src.model import MLP
 from src.plot import drawField
@@ -25,7 +25,7 @@ def visualizeField(times, model, input_data):
 
 def train_demo():
     torch.manual_seed(7)
-    config = Configuration(input_dim=(2,), mini_batch_size=128, number_steps=500, lr=1e-3)
+    config = Config(input_dim=(2,), mini_batch_size=128, nb_steps=500, lr=1e-3)
     source = Gaussian(config)
     target = Gaussian(config, mu=torch.tensor([2., 1.]), std=torch.tensor([1.35, 0.65]))
     model, training_pairs = train_cnf(MLP(config), config, target, return_pairs=True)

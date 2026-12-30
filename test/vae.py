@@ -4,7 +4,6 @@ from pathlib import Path
 
 import torch
 import torch.nn as nn
-from torch.utils.data import DataLoader
 
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -30,7 +29,7 @@ if __name__ == "__main__":
     parser.add_argument("--beta", type=float, default=1.0, help="Beta coefficient in VAE training. Default: 3.0.")
     parser.add_argument("--modelsize", type=str, default="small", help="Size of VAE among small, medium, big. Default: small.")
     args = parser.parse_args()
-    config = Config(device=device, mini_batch_size=args.batch,
+    config = Config(device=device, batch_size=args.batch,
                            nb_steps=args.steps, experiment_name=args.name,
                            VAE_latent_dim=args.latentdim, VAE_beta=args.beta,
                            lr=args.lr, model_size=args.modelsize)
@@ -38,8 +37,7 @@ if __name__ == "__main__":
 
     # loading dataset
     print("Loading MNIST...", flush=True)
-    train_dataset = load_mnist()
-    train_loader = DataLoader(train_dataset, batch_size=config.mini_batch_size, shuffle=True)
+    train_dataset = load_mnist(config.batch_size)
 
     # training the model 
     print(f"Experiment name {config.experiment_name} (fill a name using --name in order to save results)", flush=True)
