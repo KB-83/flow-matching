@@ -13,6 +13,7 @@ class Config:
     input_dim: list[int] | tuple[int, ...] = (1, 28, 28)
 
     model_size: str = "small"
+    dataset: str = "mnist"
 
     VAE_beta: float = 1.0
     VAE_latent_dim: int = 50

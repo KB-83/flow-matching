@@ -9,7 +9,7 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from src.config import Config
-from src.data_loader import load_mnist
+from src.data_loader import *
 from src.model import load_mlp_vae
 from src.plot import *
 from src.training import train_vae
@@ -24,24 +24,32 @@ if __name__ == "__main__":
     parser.add_argument("--steps", type=int, default=300, help="Number of training updates. Default: 5000.")
     parser.add_argument("--batch", type=int, default=100, help="Batch size. Default: 100.")
     parser.add_argument("--name", type=str, default=None, help="Experiment name (in order to save results).")
+    parser.add_argument("--dataset", type=str, default="mnist", help="Dataset name")
     parser.add_argument("--lr", type=float, default=3e-4, help="Learning rate")
     parser.add_argument("--latentdim", type=int, default=50, help="Latent dimension of VAE. Default: 50.")
     parser.add_argument("--beta", type=float, default=1.0, help="Beta coefficient in VAE training. Default: 3.0.")
     parser.add_argument("--modelsize", type=str, default="small", help="Size of VAE among small, medium, big. Default: small.")
     args = parser.parse_args()
     config = Config(device=device, batch_size=args.batch,
-                           nb_steps=args.steps, experiment_name=args.name,
-                           VAE_latent_dim=args.latentdim, VAE_beta=args.beta,
-                           lr=args.lr, model_size=args.modelsize)
+                    nb_steps=args.steps, experiment_name=args.name,
+                    VAE_latent_dim=args.latentdim, VAE_beta=args.beta,
+                    lr=args.lr, model_size=args.modelsize,
+                    dataset=args.dataset)
     config = load_config(config) # loads hyperparameters if the experiment name has already been used
 
     # loading dataset
-    print("Loading MNIST...", flush=True)
-    train_dataset = load_mnist(config.batch_size)
+    print(f"Loading {config.dataset}...", flush=True)
+    loader = {"mnist" : load_mnist,
+              "cifar": load_cifar,
+              "cifar_horses": load_cifar_horses,
+              "fashion_mnist": load_fashion_mnist}
+    if loader.get(config.dataset) == None:
+        print(f"The dataset name {config.dataset} you provided is incorrect.")
+    train_loader = loader[config.dataset](config.batch_size)
 
     # training the model 
     print(f"Experiment name {config.experiment_name} (fill a name using --name in order to save results)", flush=True)
-    print(f"Training the VAE for {config.nb_steps} steps and batch size {config.mini_batch_size}...", flush=True)
+    print(f"Training the VAE for {config.nb_steps} steps and batch size {config.batch_size}...", flush=True)
     print(f"Model size : {config.model_size} | Latent dim : {config.VAE_latent_dim} | Beta coefficient {config.VAE_beta} | Learning rate {config.lr}")
     model, optimizer, history, end_step = train_vae(
         load_mlp_vae(config, config.model_size).to(device), config, train_loader, nn.functional.binary_cross_entropy
