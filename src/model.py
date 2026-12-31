@@ -207,6 +207,16 @@ class UNet(nn.Module):
         return output
 
 
+class ImageVelocity(UNet):
+    def __init__(self, config):
+        super().__init__(ch=16 if config.input_dim[0] == 1 else 32, emb_dim=64,
+                         image_channels=config.input_dim[0], time_after_norm=True)
+        self.shape = config.input_dim
+
+    def forward(self, x, t):
+        return super().forward(x.reshape(-1, *self.shape), t).flatten(1) - x
+
+
 class MNISTVelocity(MLP):
     def __init__(self, config):
         super().__init__(config)

@@ -7,7 +7,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import torch
 from pathlib import Path
-from src.config import Config
+from src.config import Config, CNFConfig
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 RESULTS_DIR = ROOT_DIR / "results"
@@ -26,7 +26,7 @@ def print_image_tensor(image : torch.Tensor):
     plt.show()
 
 
-def show_images(images: torch.Tensor, config = None, name = None, nrow = 8, show = True):
+def show_images(images: torch.Tensor, config = None, name = None, nrow = 8, show = True, row_labels=()):
     """Show a grayscale or RGB batch with nrow images per row."""
     images = images.detach().cpu().permute(0, 2, 3, 1).numpy()
     n, height, width, channels = images.shape
@@ -42,6 +42,8 @@ def show_images(images: torch.Tensor, config = None, name = None, nrow = 8, show
     else:
         ax.imshow(grid.clip(0, 1))
     ax.axis("off")
+    for i, label in enumerate(row_labels):
+        ax.text(-0.02, 1 - (i + 0.5) / rows, label, transform=ax.transAxes, ha="right", va="center")
     if name is not None:
         ax.set_title(name)
 
@@ -58,6 +60,37 @@ def show_images(images: torch.Tensor, config = None, name = None, nrow = 8, show
         )
     if show:
         plt.show()
+
+
+@torch.no_grad()
+def nearest_images(samples, train, test, config, *, centered=False):
+    """Compare generated and test images with their closest training images."""
+    from torch.utils.data import DataLoader
+
+    def pixels(x):
+        return (x + 1) / 2 if centered else x
+
+    generated = samples.detach().cpu().clamp(0, 1)
+    real, _ = next(iter(DataLoader(test.dataset, len(generated))))
+    queries = torch.cat([generated, pixels(real)])
+    closest = torch.empty_like(queries)
+    best = torch.full((len(queries),), torch.inf)
+    for images, _ in DataLoader(train.dataset, 512):
+        images = pixels(images)
+        distance, index = torch.cdist(queries.flatten(1), images.flatten(1)).min(1)
+        better = distance < best
+        best[better] = distance[better]
+        closest[better] = images[index[better]]
+
+    generated_rmse, test_rmse = (queries - closest).flatten(1).square().mean(1).sqrt().chunk(2)
+    scores = pd.DataFrame({"generated": generated_rmse, "test": test_rmse})
+    print("Mean nearest-training RMSE:", scores.mean().to_dict())
+    if config.experiment_name:
+        scores.to_csv(RESULTS_DIR / config.experiment_name / "neighbors.csv", index=False)
+    generated_nn, real_nn = closest.chunk(2)
+    grid = torch.cat([generated[:8], generated_nn[:8], pixels(real[:8]), real_nn[:8]])
+    show_images(grid, config, "Neighbors", show=config.experiment_name is None,
+                row_labels=("Generated", "Closest train", "Real test", "Closest train"))
 
 
 def drawField(field, times, input_data, *, distributions=()):
@@ -96,7 +129,14 @@ def load_config(config: Config) -> Config:
         return config
 
     with open(config_path) as f:
-        saved_config = Config(**json.load(f))
+        saved = json.load(f)
+    # Early CNF checkpoints stored the batch size separately and omitted the dataset.
+    if isinstance(config, CNFConfig):
+        saved.pop("ema", None)  # Ignore the retired option in older runs.
+        if "mini_batch_size" in saved:
+            saved["batch_size"] = saved.pop("mini_batch_size")
+        saved.setdefault("dataset", config.dataset)
+    saved_config = type(config)(**saved)
 
     print("Loaded hyperparameters from the last run!")
     # Parameters that can change between runs
@@ -110,7 +150,7 @@ def save_checkpoint(history, config, model, optimizer, step, show=False):
     save = (config.experiment_name != None)
 
     excluded = ["time", "step", "steps", "epoch"]
-    keys = [key for key in history.keys() if key not in excluded]
+    keys = [key for key in history.keys() if key not in excluded + ["val_loss"]]
     n_metrics = len(keys)
     ncols = min(2, n_metrics)
     nrows = (n_metrics + ncols - 1) // ncols
@@ -134,6 +174,9 @@ def save_checkpoint(history, config, model, optimizer, step, show=False):
             df[metric][trunc:].rolling(window=100, min_periods=1).mean(),
             label="Moving average"
         )
+        if metric == "loss" and "val_loss" in df:
+            val = df.dropna(subset=["val_loss"])
+            ax.plot(val["step"], val["val_loss"], ".-", label="Validation")
         ax.legend()
         ax.set_title(metric)
         ax.set_xlabel("Training step")

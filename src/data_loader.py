@@ -14,6 +14,7 @@ in the classes, we need functions :
 
 import os, ssl, sys
 from pathlib import Path
+import torch
 from torch.utils.data import Subset
 from torch.utils.data import DataLoader
 
@@ -66,3 +67,26 @@ def load_fashion_mnist(batch_size, train=True):
 
     data_dir = Path(__file__).resolve().parents[1] / "data" / "FashionMNIST"
     return dataloader(FashionMNIST(root=data_dir, train=train, transform=ToTensor(), download=True), batch_size)
+
+
+def image_loaders(config, *, centered=False):
+    """Split only the official training set, after any class filtering."""
+    from torch.utils.data import random_split
+    from torchvision.transforms import Compose, Normalize
+
+    load = {"mnist": load_mnist, "fashion_mnist": load_fashion_mnist,
+            "cifar": load_cifar, "cifar_horses": load_cifar_horses}[config.dataset]
+    train = load(config.batch_size).dataset
+    test = load(config.batch_size, train=False).dataset
+    if centered:
+        for dataset in (train, test):
+            base = dataset.dataset if isinstance(dataset, Subset) else dataset
+            base.transform = Compose([base.transform, Normalize((0.5,), (0.5,))])
+
+    validation = None
+    if config.split_seed is not None:
+        train, val = random_split(train, [0.9, 0.1], generator=torch.Generator().manual_seed(config.split_seed))
+        validation = DataLoader(val, config.batch_size)
+    else:
+        print("Legacy run uses the full training set. Choose a new name for validation.")
+    return dataloader(train, config.batch_size), validation, DataLoader(test, config.batch_size)

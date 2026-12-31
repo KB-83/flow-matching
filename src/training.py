@@ -1,3 +1,4 @@
+from itertools import islice
 from time import perf_counter
 
 import numpy as np
@@ -10,7 +11,39 @@ from .model import loss_function
 from .plot import *
 
 
-def train_cnf(model, config, dataloader, *, return_pairs=False, use_ot=False, progress_every=1000, max_seconds=None):
+def cnf_loss(model, batch, device, use_ot):
+    # Synthetic batches contain only points. Image loaders also return labels.
+    x1 = batch if torch.is_tensor(batch) else batch[0]
+    x1 = x1.flatten(1).to(device)
+    x0 = torch.randn_like(x1) # we sample from the gaussian distribution
+    if use_ot:
+        plan = ot_plan(x0, x1)
+        x1 = x1[plan.argmax(dim=1).to(device)]
+    t = torch.rand(x1.size(0), 1, device=device, dtype=x1.dtype)
+    x_t = (1-t) * x0 + t * x1
+    target_v = x1 - x0
+
+    return loss_function(model(x_t, t), target_v), x0, x1
+
+
+@torch.no_grad()
+def evaluate_cnf(model, loader, use_ot=True, max_batches=None):
+    """Reuse the same noise and times for comparable validation losses."""
+    was_training = model.training
+    model.eval()
+    device = next(model.parameters()).device
+    total, count = 0.0, 0
+    with torch.random.fork_rng(devices=[] if device.type == "cpu" else [device], device_type=device.type):
+        torch.manual_seed(42)
+        for x, _ in islice(loader, max_batches):
+            loss, _, _ = cnf_loss(model, x, device, use_ot)
+            total += loss.item() * len(x)
+            count += len(x)
+    model.train(was_training)
+    return total / count
+
+
+def train_cnf(model, config, dataloader, *, validation=None, return_pairs=False, use_ot=False, progress_every=1000, max_seconds=None):
 
     device = config.device
     model.to(device).train()
@@ -26,6 +59,8 @@ def train_cnf(model, config, dataloader, *, return_pairs=False, use_ot=False, pr
     }
     start_step, history = load_history(config, model, optimizer, history)
 
+    if validation is not None and "val_loss" not in history:
+        history["val_loss"] = [np.nan] * len(history["step"])
     last_pairs = None
     start, last_checkpoint = [perf_counter()] * 2
 
@@ -38,20 +73,8 @@ def train_cnf(model, config, dataloader, *, return_pairs=False, use_ot=False, pr
             iterator = iter(dataloader)
             batch = next(iterator)
 
-        # Synthetic batches contain only points. Image loaders also return labels.
-        x1 = batch if torch.is_tensor(batch) else batch[0]
-        x1 = x1.flatten(1).to(device)
-        x0 = torch.randn_like(x1) # we sample from the gaussian distribution
-        if use_ot:
-            plan = ot_plan(x0, x1)
-            x1 = x1[plan.argmax(dim=1)]
-        t = torch.rand(x1.size(0), 1, device=device, dtype=x1.dtype)
-        x_t = (1-t) * x0 + t * x1
-        target_v = x1 - x0
-
         optimizer.zero_grad()
-        predicted_v = model(x_t, t)
-        loss = loss_function(predicted_v, target_v)
+        loss, x0, x1 = cnf_loss(model, batch, device, use_ot)
         loss.backward()
         grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=100.0)
         optimizer.step()
@@ -62,6 +85,10 @@ def train_cnf(model, config, dataloader, *, return_pairs=False, use_ot=False, pr
         history["grad_norm"].append(grad_norm.item())
         elapsed = perf_counter() - start
         time_limit_reached = max_seconds is not None and elapsed >= max_seconds
+        if validation is not None:
+            check = step == 1 or step % 250 == 0 or step == config.nb_steps or time_limit_reached
+            val_loss = evaluate_cnf(model, validation, use_ot, max_batches=4) if check else np.nan
+            history["val_loss"].append(val_loss)
         if progress_every and (step == 1 or step % progress_every == 0 or step == config.nb_steps or time_limit_reached):
             remaining = elapsed * (config.nb_steps - step) / (step - start_step)
             if max_seconds is not None:

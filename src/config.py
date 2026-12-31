@@ -32,3 +32,8 @@ class Config:
             self.input_dim = (self.input_dim,)
         else:
             self.input_dim = tuple(self.input_dim)
+
+
+@dataclass
+class CNFConfig(Config):
+    split_seed: int | None = None
